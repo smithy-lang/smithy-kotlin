@@ -268,6 +268,15 @@ public class ResilientCachingCredentialsProvider(
             return keepCachedAfter(previous, "the credential source returned credentials that have already expired (expiration=${fetched.expiration})")
         }
 
+        // Credentials without an expiration cannot follow the refresh windows or the backoff. Obtained that way on the
+        // initial fetch they keep the existing behavior for their whole lifetime, but from a static-stability source
+        // whose cached credentials do have one, such a response is an anomaly rather than a replacement: a failed
+        // refresh. A source this feature does not govern keeps its existing behavior: a chain can legitimately move
+        // from dated credentials to, say, long-term keys.
+        if (policy.staticStability && fetched.expiration == null && previous?.expiresAt != null) {
+            return keepCachedAfter(previous, "the credential source returned credentials without an expiration")
+        }
+
         // Sources such as IMDS and container endpoints keep returning the same credentials until they rotate them, so
         // the refresh a rejection triggers can hand the rejected credentials straight back. Installing them would
         // count as a success and clear the backoff, and every rejected request would call the source again. It is a

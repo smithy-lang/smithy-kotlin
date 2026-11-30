@@ -829,6 +829,59 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
+    fun testARefreshWithoutAnExpirationOfDatedCredentialsFails() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.success(testCredentials("AKID2", null, stable)), // no expiration
+                Result.success(testCredentials("AKID3", epoch + 4.hours, stable)),
+            ),
+        )
+        val provider = cache(source, clock, jitter = TestJitter(backoff = 5.minutes))
+
+        provider.resolve()
+        clock.advance(1.hours + 30.minutes) // advisory
+        assertSame(first, provider.resolve(), "a failed refresh: the dated credentials are kept")
+        assertSame(first, provider.resolve(), "and the backoff applies")
+        assertEquals(2, source.callCount)
+
+        clock.advance(5.minutes)
+        assertEquals("AKID3", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testCredentialsWithoutAnExpirationKeepTheExistingBehaviorFromTheStart() = runTest {
+        val clock = ManualClock(epoch)
+        val undated = testCredentials("AKID1", null, stable)
+        val source = TestCredentialsProvider(
+            listOf(Result.success(undated), Result.success(testCredentials("AKID2", null, stable))),
+        )
+        val provider = cache(source, clock, defaultLifetime = 15.minutes)
+
+        assertSame(undated, provider.resolve(), "the initial fetch is cached")
+        clock.advance(15.minutes)
+        assertEquals("AKID2", provider.resolve().accessKeyId, "re-read at the default lifetime and replaced, as before")
+    }
+
+    @Test
+    fun testAnUngovernedSourceMayMoveToCredentialsWithoutAnExpiration() = runTest {
+        val clock = ManualClock(epoch)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(testCredentials("AKID1", epoch + 2.hours)), // declares no refresh behavior
+                Result.success(testCredentials("LONGTERM", null)),
+            ),
+        )
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        clock.advance(1.hours + 30.minutes)
+        assertEquals("LONGTERM", provider.resolve().accessKeyId)
+    }
+
+    @Test
     fun testARefreshThatReturnsTheRejectedCredentialsFails() = runTest {
         val clock = ManualClock(epoch)
         val first = testCredentials("AKID1", epoch + 2.hours, stable)
