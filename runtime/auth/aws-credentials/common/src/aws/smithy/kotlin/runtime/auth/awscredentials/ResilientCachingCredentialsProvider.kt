@@ -217,12 +217,14 @@ public class ResilientCachingCredentialsProvider(
      * small allocation per source call, not per request. [CallerHasCachedCredentials] tells the source whether a
      * failure would leave this instance with credentials to fall back on.
      * [CallerRejectedAccessKeyId] names the cached credentials when a target service rejected them, so a source that
-     * would return them unchanged obtains new ones.
+     * would return them unchanged obtains new ones. [CallerHasValidCachedCredentials] tells it whether those
+     * credentials are still valid: cached, unexpired and not rejected.
      */
     private suspend fun fetch(attributes: Attributes, current: CacheEntry?): Credentials = source.resolve(
         attributes.toMutableAttributes().apply {
             set(CallerOwnsCredentialsRefresh, true)
             set(CallerHasCachedCredentials, current != null)
+            set(CallerHasValidCachedCredentials, current != null && current.isValidAt(clock.now()))
             if (current != null && invalidation.isRejected(current.credentials)) {
                 set(CallerRejectedAccessKeyId, current.credentials.accessKeyId)
             } else {
@@ -345,6 +347,9 @@ public class ResilientCachingCredentialsProvider(
      * expiration the source stated: it is what the signer is given, and [invalidate] never rewrites it.
      */
     private fun backoffLifetime(entry: CacheEntry, now: Instant): Duration = if (invalidation.isRejected(entry.credentials)) Duration.ZERO else entry.remainingLifetime(now)
+
+    /** Whether the cached credentials still authorize requests: not past their expiration, and not rejected. */
+    private fun CacheEntry.isValidAt(now: Instant): Boolean = !invalidation.isRejected(credentials) && (expiresAt == null || now < expiresAt)
 
     private fun staleOrThrow(entry: CacheEntry, cause: Throwable?): Credentials = entry.usableAt(clock.now()) ?: throw CredentialsProviderException(
         "Credential refresh failed and the cached credentials for " +

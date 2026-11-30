@@ -1104,6 +1104,37 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
+    fun testTheSourceIsToldWhetherTheCachedCredentialsAreStillValid() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.failure(ClientException("unavailable")),
+                Result.failure(ClientException("unavailable")),
+                Result.failure(ClientException("unavailable")),
+            ),
+        )
+        val provider = cache(source, clock, jitter = TestJitter(backoff = 1.minutes))
+
+        provider.resolve()
+        assertEquals(false, source.lastAttributes?.getOrNull(CallerHasValidCachedCredentials), "nothing cached")
+
+        clock.advance(1.hours + 30.minutes) // advisory, still valid
+        provider.resolve()
+        assertEquals(true, source.lastAttributes?.getOrNull(CallerHasValidCachedCredentials))
+
+        clock.advance(1.minutes)
+        provider.invalidate(first)
+        provider.resolve()
+        assertEquals(false, source.lastAttributes?.getOrNull(CallerHasValidCachedCredentials), "rejected")
+
+        clock.advance(1.hours) // past the expiration
+        provider.resolve()
+        assertEquals(false, source.lastAttributes?.getOrNull(CallerHasValidCachedCredentials), "expired")
+    }
+
+    @Test
     fun testTheCallersOwnAttributesAreForwarded() = runTest {
         val clock = ManualClock(epoch)
         val key = aws.smithy.kotlin.runtime.collections.AttributeKey<String>("test#Marker")
