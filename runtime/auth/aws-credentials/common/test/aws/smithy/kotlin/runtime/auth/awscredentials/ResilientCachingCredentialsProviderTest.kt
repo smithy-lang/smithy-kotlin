@@ -761,6 +761,68 @@ class ResilientCachingCredentialsProviderTest {
         assertEquals(2, source.callCount)
     }
 
+    @Test
+    fun testARefreshThatReturnsTheRejectedCredentialsFails() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                // The source hands the rejected credentials straight back, as IMDS does until it rotates them.
+                Result.success(testCredentials("AKID1", epoch + 2.hours, stable)),
+                Result.success(testCredentials("AKID2", epoch + 2.hours, stable)),
+            ),
+        )
+        val jitter = TestJitter(backoff = 75.seconds)
+        val provider = cache(source, clock, jitter = jitter)
+
+        provider.resolve()
+        provider.invalidate(first)
+        assertSame(first, provider.resolve(), "a failed refresh keeps the cached credentials")
+        assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "the backoff is computed as for expired credentials")
+
+        assertSame(first, provider.resolve(), "the backoff holds: no call per rejected request")
+        assertEquals(2, source.callCount)
+
+        clock.advance(75.seconds)
+        assertEquals("AKID2", provider.resolve().accessKeyId, "the rejection stayed recorded, so the next refresh runs")
+    }
+
+    @Test
+    fun testARejectionDuringAnInFlightRefreshFailsARefreshThatReturnsTheRejectedCredentials() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val gate = CompletableDeferred<Unit>()
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.success(testCredentials("AKID1", epoch + 2.hours, stable)),
+                Result.success(testCredentials("AKID2", epoch + 2.hours, stable)),
+            ),
+            onResolve = { call -> if (call == 1) gate.await() },
+        )
+        val jitter = TestJitter(backoff = 75.seconds)
+        val provider = cache(source, clock, jitter = jitter)
+
+        provider.resolve()
+        clock.advance(1.hours) // advisory
+
+        coroutineScope {
+            val refresh = async { provider.resolve() }
+            yield()
+            // The rejection arrives while the refresh holds the lock; recording it does not wait for the lock.
+            provider.invalidate(first)
+            gate.complete(Unit)
+            assertSame(first, refresh.await())
+        }
+
+        assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "failed, with the backoff for expired credentials")
+        assertSame(first, provider.resolve())
+        assertEquals(2, source.callCount)
+        clock.advance(75.seconds)
+        assertEquals("AKID2", provider.resolve().accessKeyId)
+    }
+
     // --- concurrency ---
 
     @Test

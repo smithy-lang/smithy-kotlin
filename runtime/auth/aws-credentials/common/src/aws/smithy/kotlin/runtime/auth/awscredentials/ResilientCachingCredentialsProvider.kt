@@ -241,7 +241,9 @@ public class ResilientCachingCredentialsProvider(
      * produce credentials from different providers with different policies.
      *
      * A source that returns already-expired credentials while others are cached is treated as a failed refresh, not a
-     * success — the credential-expiration-extension case, generalized from IMDS to every static-stability provider.
+     * success — the credential-expiration-extension case, generalized from IMDS to every static-stability provider. So
+     * is a source that returns credentials a target service rejected, including a rejection recorded while this refresh
+     * was in flight.
      */
     private suspend fun install(fetched: Credentials, previous: CacheEntry?): CacheEntry {
         val policy = policyFor(fetched)
@@ -263,7 +265,16 @@ public class ResilientCachingCredentialsProvider(
         val expired = fetched.expiration?.let { it <= now } == true
         if (policy.staticStability && expired && previous != null) {
             // Fall back to the previous entry, which keeps its own policy — it describes its own credentials.
-            return onExpiredResponse(previous, fetched)
+            return keepCachedAfter(previous, "the credential source returned credentials that have already expired (expiration=${fetched.expiration})")
+        }
+
+        // Sources such as IMDS and container endpoints keep returning the same credentials until they rotate them, so
+        // the refresh a rejection triggers can hand the rejected credentials straight back. Installing them would
+        // count as a success and clear the backoff, and every rejected request would call the source again. It is a
+        // failed refresh instead, and the rejection stays recorded, so the next refresh is checked too. A rejection
+        // recorded while this refresh was in flight is honored the same way.
+        if (previous != null && invalidation.isRejected(fetched)) {
+            return keepCachedAfter(previous, "the credential source returned the credentials the target service rejected")
         }
 
         val entry = timing.entryFor(fetched, policy, now)
@@ -276,10 +287,7 @@ public class ResilientCachingCredentialsProvider(
         }
         state.value = entry
         errors.clear()
-        // Cleared unconditionally, including when the source hands back the same access key ID it just had - a
-        // source vending long-term keys will. Keeping the marker in that case would leave the entry permanently
-        // mandatory and attempt a refresh on every resolve; clearing it costs one refresh per rejection, which the
-        // refresh backoff already bounds.
+        // The installed credentials are none of the rejected ones, so every recorded rejection is now stale.
         invalidation.clear()
         coroutineContext.trace<ResilientCachingCredentialsProvider> {
             "refreshed credentials from ${fetched.providerName ?: "unknown provider"}; " +
@@ -290,17 +298,16 @@ public class ResilientCachingCredentialsProvider(
     }
 
     /**
-     * The source returned credentials that are already expired. Keep using what we have and back off, matching the
-     * behavior IMDS implements today for its own credentials.
+     * The source answered, but with credentials that cannot replace [entry]: keep using what we have and back off, as
+     * after any other failed refresh. [reason] says why the response was refused.
      */
-    private suspend fun onExpiredResponse(entry: CacheEntry, fetched: Credentials): CacheEntry {
+    private suspend fun keepCachedAfter(entry: CacheEntry, reason: String): CacheEntry {
         val now = clock.now()
         val backoff = jitter.refreshBackoff(backoffLifetime(entry, now))
         val updated = entry.withBackoff(now, backoff)
         state.value = updated
         coroutineContext.logger<ResilientCachingCredentialsProvider>().warn {
-            "Credential refresh failed: the credential source returned credentials that have already expired " +
-                "(expiration=${fetched.expiration}). The SDK will continue using cached credentials. " +
+            "Credential refresh failed: $reason. The SDK will continue using cached credentials. " +
                 "A refresh of these credentials will be attempted again after ${backoff.inWholeSeconds} seconds."
         }
         return updated
