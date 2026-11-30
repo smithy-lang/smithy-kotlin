@@ -653,6 +653,24 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
+    fun testARejectionIsNotReplacedByARejectionOfOtherCredentials() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(Result.success(first), Result.success(testCredentials("AKID2", epoch + 2.hours, stable))),
+        )
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        provider.invalidate(first)
+        // A second rejection, of credentials this cache no longer holds, arrives before the next resolve.
+        provider.invalidate(testCredentials("AKID-OLDER", epoch + 2.hours, stable))
+
+        assertEquals("AKID2", provider.resolve().accessKeyId, "the rejection of the cached credentials is still honored")
+        assertEquals(2, source.callCount)
+    }
+
+    @Test
     fun testInvalidationOfANonCredentialsIdentityIsANoOp() = runTest {
         val clock = ManualClock(epoch)
         val source = TestCredentialsProvider(
