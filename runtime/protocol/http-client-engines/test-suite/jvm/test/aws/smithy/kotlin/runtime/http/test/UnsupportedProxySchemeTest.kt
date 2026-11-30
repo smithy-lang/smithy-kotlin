@@ -36,8 +36,9 @@ class UnsupportedProxySchemeTest : AbstractEngineTest() {
         // CRT selects the proxy once per request from the full URL, so there is no second lookup to diverge
         skipEngines = setOf("CrtHttpEngine"),
     ) { port ->
-        // Answers `http` for the engine's pre-check (full request URL) but `https` for OkHttp's own route selection
-        // (origin only), simulating a selector that does not return a stable result
+        // Answers `http` for the full request URL but `https` for the origin-only URL OkHttp uses for its own route
+        // selection, simulating a selector that does not return a stable result. The lookup OkHttp connects with must
+        // be the one that is checked.
         ProxySelector { url ->
             val scheme = if (REQUEST_PATH in url.toString()) "http" else "https"
             ProxyConfig.Http("$scheme://alice:s3cret@127.0.0.1:$port")

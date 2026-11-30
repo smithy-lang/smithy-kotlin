@@ -10,7 +10,6 @@ import aws.smithy.kotlin.runtime.http.config.EngineFactory
 import aws.smithy.kotlin.runtime.http.engine.HttpClientEngineBase
 import aws.smithy.kotlin.runtime.http.engine.callContext
 import aws.smithy.kotlin.runtime.http.engine.internal.HttpClientMetrics
-import aws.smithy.kotlin.runtime.http.engine.internal.requireHttpProxyScheme
 import aws.smithy.kotlin.runtime.http.engine.okhttp.*
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.operation.ExecutionContext
@@ -49,10 +48,6 @@ public class OkHttp4Engine(
 
     override suspend fun roundTrip(context: ExecutionContext, request: HttpRequest): HttpCall {
         val callContext = callContext()
-
-        // Fail fast before starting the call. OkHttpProxySelector repeats this check for every proxy selection OkHttp
-        // makes.
-        config.proxySelector.select(request.url).requireHttpProxyScheme()
 
         val engineRequest = request.toOkHttpRequest(context, callContext, metrics)
         val engineCall = client.newCall(engineRequest)
