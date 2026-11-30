@@ -14,6 +14,7 @@ import aws.smithy.kotlin.runtime.http.engine.HttpClientEngineBase
 import aws.smithy.kotlin.runtime.http.engine.TlsContext
 import aws.smithy.kotlin.runtime.http.engine.callContext
 import aws.smithy.kotlin.runtime.http.engine.internal.HttpClientMetrics
+import aws.smithy.kotlin.runtime.http.engine.internal.requireHttpProxyScheme
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.io.closeIfCloseable
 import aws.smithy.kotlin.runtime.net.TlsVersion
@@ -72,6 +73,10 @@ public class OkHttpEngine private constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun roundTrip(context: ExecutionContext, request: HttpRequest): HttpCall {
         val callContext = callContext()
+
+        // Fail fast before starting the call. OkHttpProxySelector repeats this check for every proxy selection OkHttp
+        // makes. A user-provided client brings its own proxy settings and never consults config.proxySelector.
+        if (userProvidedClient == null) config.proxySelector.select(request.url).requireHttpProxyScheme()
 
         val engineRequest = request.toOkHttpRequest(context, callContext, metrics)
         val engineCall = client.newCall(engineRequest)
@@ -176,6 +181,7 @@ public fun OkHttpEngineConfig.buildClient(
 
         dns(OkHttpDns(config.hostResolver))
 
+        addInterceptor(UnsupportedProxySchemeInterceptor)
         addInterceptor(MetricsInterceptor)
     }.build()
 }
@@ -189,6 +195,7 @@ private fun OkHttpClient.withMetrics(metrics: HttpClientMetrics, config: OkHttpE
             ),
         )
     }
+    addInterceptor(UnsupportedProxySchemeInterceptor)
     addInterceptor(MetricsInterceptor)
 }.build()
 
