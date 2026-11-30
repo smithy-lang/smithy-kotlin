@@ -348,9 +348,15 @@ public class ResilientCachingCredentialsProvider(
      * returning it again.
      *
      * By design this does **not** discard the credentials and does **not** bypass the refresh backoff — it upgrades
-     * the next resolution to the mandatory path, which is still gated. No cache entry is rewritten: the deadlines
-     * continue to describe the credentials they were computed from, and the [Credentials] object itself is never
-     * modified (rewriting its expiration would hand a falsified expiry to the signer).
+     * the next resolution to the mandatory path, which is still gated. It can shorten an active backoff: a backoff
+     * installed while the credentials had lifetime left can last up to 10 minutes, so if more than 90 seconds of it
+     * remain, it is redrawn as for expired credentials (60 to 90 seconds), to limit how long requests are signed with
+     * credentials the service rejected. The refresh windows are not rewritten: the deadlines continue to describe the
+     * credentials they were computed from, and the [Credentials] object itself is never modified (rewriting its
+     * expiration would hand a falsified expiry to the signer).
+     *
+     * Recording the rejection never waits for the refresh lock. The backoff is shortened only when the lock is free;
+     * a refresh that holds it applies the rejection itself when it completes.
      *
      * The parameter stays [Identity] because [invalidate] is declared on `IdentityProvider`, whose implementors
      * include token providers that have no access key. Narrowing to [Credentials] is this cache's business, not
@@ -360,6 +366,20 @@ public class ResilientCachingCredentialsProvider(
         if (closed.value) return
         val rejected = rejectedIdentity as? Credentials ?: return
         invalidation.record(rejected)
+        if (refreshLock.tryLock()) {
+            try {
+                val current = state.value
+                val now = clock.now()
+                val allowedAt = current?.nextRefreshAllowedAt
+                if (current != null && invalidation.isRejected(current.credentials) && allowedAt != null &&
+                    allowedAt > now + MAX_BACKOFF_AFTER_INVALIDATION
+                ) {
+                    state.value = current.withBackoff(now, jitter.refreshBackoff(Duration.ZERO))
+                }
+            } finally {
+                refreshLock.unlock()
+            }
+        }
         coroutineContext.trace<ResilientCachingCredentialsProvider> {
             "credentials were rejected by the target service; a refresh is due on the next resolution"
         }
@@ -375,6 +395,12 @@ public class ResilientCachingCredentialsProvider(
 
     override fun toString(): String = "${this.simpleClassName}: ${this.source}"
 }
+
+/**
+ * The longest refresh backoff left in place when a target service rejects the cached credentials: the upper bound of
+ * the backoff for credentials with no remaining lifetime.
+ */
+private val MAX_BACKOFF_AFTER_INVALIDATION = 90.seconds
 
 /**
  * Wraps this provider in a [ResilientCachingCredentialsProvider].
