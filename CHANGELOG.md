@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.7.18] - 11/30/2026
+
+### Features
+* [#2194](https://github.com/aws/aws-sdk-kotlin/issues/2194) Add an opt-in `pingInterval` to the OkHttp engine config that sends HTTP/2 PINGs and closes connections that don't acknowledge them, so a silently dead connection is replaced instead of reused
+
+### Fixes
+* Reject URLs containing a query in the endpoint rules `parseURL` function, as required by the rules engine specification. A query in a client's `endpointUrl` is still passed to the endpoint provider
+* Clients no longer fail when the response event stream of an RPC protocol operation contains no messages
+* Sign request event stream messages with the signer that signs the HTTP request, and send them unsigned for operations whose effective auth has no SigV4. RPC protocols now set `:content-type` on the `initial-request` message.
+* Always send an `initial-request` message for rpcv2Cbor event streams, even when the operation input has no members besides the event stream or the caller supplies no events
+
+### Miscellaneous
+* Upgrade to Smithy [v1.75.0](https://github.com/smithy-lang/smithy/releases/tag/1.75.0)
+
 ## [1.7.17] - 11/17/2026
 
 ### Fixes
