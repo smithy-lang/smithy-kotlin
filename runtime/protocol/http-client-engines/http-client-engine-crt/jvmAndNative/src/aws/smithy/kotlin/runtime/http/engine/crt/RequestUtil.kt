@@ -23,6 +23,7 @@ import aws.smithy.kotlin.runtime.io.SdkBuffer
 import aws.smithy.kotlin.runtime.io.buffer
 import aws.smithy.kotlin.runtime.io.readToByteArray
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
@@ -178,10 +179,11 @@ private suspend fun HttpStream.writeChunk(
         try {
             writeChunk(chunk, isFinalChunk)
         } catch (ex: Throwable) {
+            // the timer may still be shutting down the connection that failed this write
+            timer.cancelAndJoin()
             throw timedOut.cause ?: ex
-        } finally {
-            timer.cancel()
         }
+        timer.cancelAndJoin()
         timedOut.cause?.let { throw it }
     }
 }
