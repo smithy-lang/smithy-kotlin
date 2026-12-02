@@ -300,9 +300,11 @@ class SdkByteChannelSuspendTest : ManualDispatchTestBase() {
             expect(3)
             val source = SdkBuffer()
             source.writeUtf8("123456789")
-            runCatching {
+            try {
                 // should suspend until all bytes can be written
                 chan.write(source)
+            } catch (_: Throwable) {
+                // the write may fail once the channel is closed below; that is expected here
             }
         }
         expect(2)
