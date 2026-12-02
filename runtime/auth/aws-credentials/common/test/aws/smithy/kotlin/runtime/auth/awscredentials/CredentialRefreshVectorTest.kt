@@ -69,7 +69,7 @@ class CredentialRefreshVectorTest {
     @Test
     fun testVectors() = runTest {
         val cases = Json.parseToJsonElement(CREDENTIAL_REFRESH_TEST_VECTORS).jsonArray.map { it.jsonObject }
-        assertEquals(25, cases.size, "unexpected number of test cases; was the vector file updated?")
+        assertEquals(26, cases.size, "unexpected number of test cases; was the vector file updated?")
         cases.forEach { runCase(it) }
     }
 
@@ -128,6 +128,11 @@ class CredentialRefreshVectorTest {
                             ({ source.credentials(freshKey, lifetime) })
                         }
                         "staleCredentials" -> ({ source.credentials(freshKey, (-1).minutes) })
+                        // Unexpired credentials with the currently cached access key ID.
+                        "sameCredentials" -> {
+                            val key = cachedKey ?: fail("$where: sameCredentials with nothing cached")
+                            ({ source.credentials(key, defaultFreshLifetime) })
+                        }
                         "error" -> ({ throw ClientException("credential source unavailable") })
                         "nonRecoverableError" -> ({ throw nonRecoverableError() })
                         else -> fail("$where: unknown response")

@@ -54,6 +54,18 @@ public val CallerRejectedAccessKeyId: AttributeKey<String> =
     AttributeKey("aws.smithy.kotlin#CallerRejectedAccessKeyId")
 
 /**
+ * Set by [ResilientCachingCredentialsProvider] on the attributes it hands to its source: whether the credentials it
+ * holds are still valid, that is, cached, not past their expiration and not rejected by a target service.
+ *
+ * A failure the source would otherwise raise as non-recoverable can instead be recoverable while this is `true`,
+ * because those credentials still authorize requests: for example, an expired SSO token that cannot be refreshed,
+ * while the role credentials it produced are still valid.
+ */
+@InternalApi
+public val CallerHasValidCachedCredentials: AttributeKey<Boolean> =
+    AttributeKey("aws.smithy.kotlin#CallerHasValidCachedCredentials")
+
+/**
  * Held by a [CredentialsProvider] that must implement the refresh lifecycle when it is used directly, but must not
  * when it sits under a cache that already does.
  *
