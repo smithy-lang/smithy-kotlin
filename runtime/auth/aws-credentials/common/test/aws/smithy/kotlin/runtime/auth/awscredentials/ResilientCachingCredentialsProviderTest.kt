@@ -653,6 +653,29 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
+    fun testAStaleRejectionDoesNotFailALaterRefreshThatReturnsThoseCredentials() = runTest {
+        val clock = ManualClock(epoch)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(testCredentials("AKID-B", epoch + 2.hours, stable)),
+                // For example a re-read profile, or a chain falling back to the source that issued AKID-A.
+                Result.success(testCredentials("AKID-A", epoch + 4.hours, stable)),
+            ),
+        )
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        // AKID-A signed a rejected request, but this cache has already replaced it: the rejection is stale.
+        provider.invalidate(testCredentials("AKID-A", epoch + 1.hours, stable))
+        assertEquals("AKID-B", provider.resolve().accessKeyId)
+        assertEquals(1, source.callCount, "a stale rejection forces no refresh")
+
+        clock.advance(2.hours - 30.seconds) // inside the mandatory window
+        assertEquals("AKID-A", provider.resolve().accessKeyId, "a refresh that returns AKID-A succeeds")
+        assertEquals(2, source.callCount)
+    }
+
+    @Test
     fun testARejectionIsNotReplacedByARejectionOfOtherCredentials() = runTest {
         val clock = ManualClock(epoch)
         val first = testCredentials("AKID1", epoch + 2.hours, stable)
