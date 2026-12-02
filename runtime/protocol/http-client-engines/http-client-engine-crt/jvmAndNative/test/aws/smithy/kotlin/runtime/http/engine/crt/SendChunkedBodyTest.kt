@@ -10,8 +10,14 @@ import aws.smithy.kotlin.runtime.http.toHttpBody
 import aws.smithy.kotlin.runtime.io.SdkByteReadChannel
 import aws.smithy.kotlin.runtime.io.readToByteArray
 import aws.smithy.kotlin.runtime.io.source
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 
 class SendChunkedBodyTest {
     private class MockHttpStream(override val responseStatusCode: Int) : HttpStream {
@@ -103,5 +109,33 @@ class SendChunkedBodyTest {
 
         // there should definitely be more than 1 call to `writeChunk`, but in practice we don't care how many there are
         assertTrue(stream.numChunksWritten > 1)
+    }
+
+    private class StalledHttpStream : HttpStream {
+        val writeResult = CompletableDeferred<Unit>()
+        override val responseStatusCode: Int = 200
+        override fun activate() {}
+        override fun close() {}
+        override fun incrementWindow(size: Int) {}
+        override suspend fun writeChunk(chunkData: ByteArray, isFinalChunk: Boolean) = writeResult.await()
+    }
+
+    @Test
+    fun testWriteTimeoutWinsWhenShutdownFailsWriteFirst() = runBlocking {
+        val stream = StalledHttpStream()
+        val timeoutEx = IllegalStateException("write timed out")
+        val shutdownEx = IllegalStateException("connection shut down")
+
+        val ex = assertFails {
+            withContext(Dispatchers.Default) {
+                stream.sendChunkedBody(ByteArray(16).source().toHttpBody(), 50.milliseconds) {
+                    // a connection shutdown fails the pending write before this callback returns
+                    stream.writeResult.completeExceptionally(shutdownEx)
+                    runBlocking { delay(200.milliseconds) }
+                    timeoutEx
+                }
+            }
+        }
+        assertEquals(timeoutEx.message, ex.message)
     }
 }
