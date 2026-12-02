@@ -24,10 +24,7 @@ private val IonSpinBigDecimal.nonNegativeScale: Long
 
 /**
  * Returns an equivalent value carrying exactly [scale] fractional digits (or no scale if [scale] is not positive).
- *
- * ionspin's factory methods which accept a [DecimalMode] (`fromBigDecimal`, `fromBigIntegerWithExponent`) also round
- * the significand to `decimalPrecision + scale` digits, which truncates values when precision is unlimited (0). The
- * value is therefore rebuilt without a mode and then given a scale via [IonSpinBigDecimal.scale], which only pads.
+ * The value is rebuilt without a decimal mode so that, for a non-positive [scale], any scale it carries is dropped.
  */
 private fun IonSpinBigDecimal.withScale(scale: Long): IonSpinBigDecimal {
     val unscaled = IonSpinBigDecimal.fromBigIntegerWithExponent(significand, exponent)
@@ -77,8 +74,8 @@ public actual class BigDecimal private constructor(private val delegate: IonSpin
 
         /**
          * Applies [op] with exact (unlimited precision, unscaled) arithmetic, then restores the larger of the operands'
-         * scales as `java.math.BigDecimal` does for addition and subtraction. ionspin's rules for carrying decimal modes
-         * through arithmetic differ from `java.math.BigDecimal`'s.
+         * scales as `java.math.BigDecimal` does for addition and subtraction. The result scale is set here instead of
+         * relying on how ionspin carries decimal modes through arithmetic.
          */
         fun scaledArithmetic(
             left: BigDecimal,
