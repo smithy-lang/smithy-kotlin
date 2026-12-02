@@ -17,19 +17,14 @@ import kotlinx.atomicfu.update
  * Every rejection is kept until a refresh installs credentials that none of them names: recording one never replaces
  * another, so concurrent rejections of different credentials are all honored. Reading a rejection does not clear it,
  * so every caller that reads the cache in the meantime sees the mandatory state and waits for the refresh instead of
- * being handed the rejected credentials. Matching by access key ID rather than by object identity means a rejection
- * that names credentials which have already been replaced matches nothing, so it forces no pointless refresh.
+ * being handed the rejected credentials. A rejection of credentials that have already been replaced is not recorded
+ * (see [ResilientCachingCredentialsProvider.invalidate]): it would make a later refresh that legitimately returns them
+ * count as failed.
  */
 internal class InvalidationSignal {
     private val rejectedAccessKeyIds = atomic(emptySet<String>())
 
-    /**
-     * Records a rejection: one atomic addition, with no reference to what is currently cached and without waiting
-     * for the refresh lock.
-     *
-     * The comparison happens on the resolve path and when a refresh completes, the only places that can make it
-     * against a value that is not already moving.
-     */
+    /** Records a rejection: one atomic addition, without waiting for the refresh lock. */
     fun record(rejected: Credentials) {
         rejectedAccessKeyIds.update { it + rejected.accessKeyId }
     }
