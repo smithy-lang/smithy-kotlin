@@ -1,5 +1,5 @@
 {
     "id": "4f8de464-7378-40a7-a784-bd6063fd4487",
     "type": "bugfix",
-    "description": "On Kotlin/Native, `BigInteger(String)` now accepts only base-10 integers with an optional sign, as it does on Kotlin/JVM, and rejects decimal and exponent notation such as `1.0` and `1e3`"
+    "description": "On Kotlin/Native, `BigInteger(String)` now accepts only base-10 integers with an optional sign, as it does on Kotlin/JVM, and rejects decimal and exponent notation such as `1.0` and `1e3`. Malformed input to `BigDecimal(String)` on Kotlin/Native now always throws `NumberFormatException`, as it does on Kotlin/JVM"
 }

@@ -11,11 +11,12 @@ import com.ionspin.kotlin.bignum.integer.BigInteger as IonSpinBigInteger
 private val INTEGER_PATTERN = Regex("[+-]?[0-9]+")
 
 /**
- * Parses a base-10 integer string, accepting only what `java.math.BigInteger(String)` accepts. ionspin also parses
- * decimal and exponent notation (e.g., `1.0`, `1e3`), and expanding a large exponent takes unbounded time and memory.
+ * Parses a base-10 integer string made of an optional sign and ASCII digits. ionspin also parses decimal and exponent
+ * notation (e.g., `1.0`, `1e3`), and expanding a large exponent takes unbounded time and memory.
  */
 private fun parseInteger(value: String): IonSpinBigInteger {
-    if (!INTEGER_PATTERN.matches(value)) throw NumberFormatException("Invalid integer: $value")
+    // The input may be a large server-supplied value, so it's left out of the message
+    if (!INTEGER_PATTERN.matches(value)) throw NumberFormatException("Invalid base-10 integer string")
     return IonSpinBigInteger.parseString(value, 10)
 }
 
