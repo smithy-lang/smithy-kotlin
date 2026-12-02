@@ -653,6 +653,24 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
+    fun testARejectionIsNotReplacedByARejectionOfOtherCredentials() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(Result.success(first), Result.success(testCredentials("AKID2", epoch + 2.hours, stable))),
+        )
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        provider.invalidate(first)
+        // A second rejection, of credentials this cache no longer holds, arrives before the next resolve.
+        provider.invalidate(testCredentials("AKID-OLDER", epoch + 2.hours, stable))
+
+        assertEquals("AKID2", provider.resolve().accessKeyId, "the rejection of the cached credentials is still honored")
+        assertEquals(2, source.callCount)
+    }
+
+    @Test
     fun testInvalidationOfANonCredentialsIdentityIsANoOp() = runTest {
         val clock = ManualClock(epoch)
         val source = TestCredentialsProvider(
@@ -694,6 +712,73 @@ class ResilientCachingCredentialsProviderTest {
         clock.advance(5.minutes)
         assertEquals("AKID2", provider.resolve().accessKeyId)
         assertEquals(3, source.callCount)
+    }
+
+    /** Backoff as the default does: long for credentials with lifetime left, short for expired or rejected ones. */
+    private class LifetimeJitter : RefreshJitter {
+        override fun refreshBackoff(remaining: Duration): Duration = if (remaining > Duration.ZERO) 10.minutes else 75.seconds
+        override fun errorCacheTtl(): Duration = 2.seconds
+    }
+
+    @Test
+    fun testInvalidationShortensALongBackoff() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.failure(ClientException("unavailable")),
+                Result.success(testCredentials("AKID2", epoch + 4.hours, stable)),
+            ),
+        )
+        val provider = cache(source, clock, jitter = LifetimeJitter())
+
+        provider.resolve()
+        clock.advance(1.hours)
+        provider.resolve() // advisory refresh fails with an hour left: a 10 minute backoff
+        assertEquals(epoch + 1.hours + 10.minutes, provider.cachedEntry?.nextRefreshAllowedAt)
+
+        provider.invalidate(first)
+        assertEquals(epoch + 1.hours + 75.seconds, provider.cachedEntry?.nextRefreshAllowedAt, "redrawn as for expired credentials")
+        assertSame(first, provider.resolve(), "still a backoff: the rejection does not bypass it")
+        assertEquals(2, source.callCount)
+
+        clock.advance(75.seconds)
+        assertEquals("AKID2", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testInvalidationLeavesAShortBackoff() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(Result.success(first), Result.failure(ClientException("unavailable"))),
+        )
+        val provider = cache(source, clock, jitter = LifetimeJitter())
+
+        provider.resolve()
+        clock.advance(1.hours)
+        provider.resolve() // 10 minute backoff
+        clock.advance(9.minutes) // a minute of it left
+        provider.invalidate(first)
+
+        assertEquals(epoch + 1.hours + 10.minutes, provider.cachedEntry?.nextRefreshAllowedAt, "90 seconds or less is left as is")
+    }
+
+    @Test
+    fun testInvalidationOfOtherCredentialsLeavesTheBackoff() = runTest {
+        val clock = ManualClock(epoch)
+        val source = TestCredentialsProvider(
+            listOf(Result.success(testCredentials("AKID1", epoch + 2.hours, stable)), Result.failure(ClientException("unavailable"))),
+        )
+        val provider = cache(source, clock, jitter = LifetimeJitter())
+
+        provider.resolve()
+        clock.advance(1.hours)
+        provider.resolve()
+        provider.invalidate(testCredentials("AKID-OLDER", epoch + 2.hours, stable))
+
+        assertEquals(epoch + 1.hours + 10.minutes, provider.cachedEntry?.nextRefreshAllowedAt)
     }
 
     @Test
@@ -741,6 +826,121 @@ class ResilientCachingCredentialsProviderTest {
         // next resolve must still refresh rather than serve a value the service already rejected
         assertEquals("AKID2", provider.resolve().accessKeyId)
         assertEquals(2, source.callCount)
+    }
+
+    @Test
+    fun testARefreshWithoutAnExpirationOfDatedCredentialsFails() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.success(testCredentials("AKID2", null, stable)), // no expiration
+                Result.success(testCredentials("AKID3", epoch + 4.hours, stable)),
+            ),
+        )
+        val provider = cache(source, clock, jitter = TestJitter(backoff = 5.minutes))
+
+        provider.resolve()
+        clock.advance(1.hours + 30.minutes) // advisory
+        assertSame(first, provider.resolve(), "a failed refresh: the dated credentials are kept")
+        assertSame(first, provider.resolve(), "and the backoff applies")
+        assertEquals(2, source.callCount)
+
+        clock.advance(5.minutes)
+        assertEquals("AKID3", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testCredentialsWithoutAnExpirationKeepTheExistingBehaviorFromTheStart() = runTest {
+        val clock = ManualClock(epoch)
+        val undated = testCredentials("AKID1", null, stable)
+        val source = TestCredentialsProvider(
+            listOf(Result.success(undated), Result.success(testCredentials("AKID2", null, stable))),
+        )
+        val provider = cache(source, clock, defaultLifetime = 15.minutes)
+
+        assertSame(undated, provider.resolve(), "the initial fetch is cached")
+        clock.advance(15.minutes)
+        assertEquals("AKID2", provider.resolve().accessKeyId, "re-read at the default lifetime and replaced, as before")
+    }
+
+    @Test
+    fun testAnUngovernedSourceMayMoveToCredentialsWithoutAnExpiration() = runTest {
+        val clock = ManualClock(epoch)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(testCredentials("AKID1", epoch + 2.hours)), // declares no refresh behavior
+                Result.success(testCredentials("LONGTERM", null)),
+            ),
+        )
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        clock.advance(1.hours + 30.minutes)
+        assertEquals("LONGTERM", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testARefreshThatReturnsTheRejectedCredentialsFails() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                // The source hands the rejected credentials straight back, as IMDS does until it rotates them.
+                Result.success(testCredentials("AKID1", epoch + 2.hours, stable)),
+                Result.success(testCredentials("AKID2", epoch + 2.hours, stable)),
+            ),
+        )
+        val jitter = TestJitter(backoff = 75.seconds)
+        val provider = cache(source, clock, jitter = jitter)
+
+        provider.resolve()
+        provider.invalidate(first)
+        assertSame(first, provider.resolve(), "a failed refresh keeps the cached credentials")
+        assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "the backoff is computed as for expired credentials")
+
+        assertSame(first, provider.resolve(), "the backoff holds: no call per rejected request")
+        assertEquals(2, source.callCount)
+
+        clock.advance(75.seconds)
+        assertEquals("AKID2", provider.resolve().accessKeyId, "the rejection stayed recorded, so the next refresh runs")
+    }
+
+    @Test
+    fun testARejectionDuringAnInFlightRefreshFailsARefreshThatReturnsTheRejectedCredentials() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val gate = CompletableDeferred<Unit>()
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.success(testCredentials("AKID1", epoch + 2.hours, stable)),
+                Result.success(testCredentials("AKID2", epoch + 2.hours, stable)),
+            ),
+            onResolve = { call -> if (call == 1) gate.await() },
+        )
+        val jitter = TestJitter(backoff = 75.seconds)
+        val provider = cache(source, clock, jitter = jitter)
+
+        provider.resolve()
+        clock.advance(1.hours) // advisory
+
+        coroutineScope {
+            val refresh = async { provider.resolve() }
+            yield()
+            // The rejection arrives while the refresh holds the lock; recording it does not wait for the lock.
+            provider.invalidate(first)
+            gate.complete(Unit)
+            assertSame(first, refresh.await())
+        }
+
+        assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "failed, with the backoff for expired credentials")
+        assertSame(first, provider.resolve())
+        assertEquals(2, source.callCount)
+        clock.advance(75.seconds)
+        assertEquals("AKID2", provider.resolve().accessKeyId)
     }
 
     // --- concurrency ---
@@ -901,6 +1101,37 @@ class ResilientCachingCredentialsProviderTest {
         cache(source, clock).resolve(attributesOf { CallerRejectedAccessKeyId to "AKID-OTHER" })
 
         assertEquals(null, source.lastAttributes?.getOrNull(CallerRejectedAccessKeyId), "only this cache's own rejection is passed down")
+    }
+
+    @Test
+    fun testTheSourceIsToldWhetherTheCachedCredentialsAreStillValid() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.failure(ClientException("unavailable")),
+                Result.failure(ClientException("unavailable")),
+                Result.failure(ClientException("unavailable")),
+            ),
+        )
+        val provider = cache(source, clock, jitter = TestJitter(backoff = 1.minutes))
+
+        provider.resolve()
+        assertEquals(false, source.lastAttributes?.getOrNull(CallerHasValidCachedCredentials), "nothing cached")
+
+        clock.advance(1.hours + 30.minutes) // advisory, still valid
+        provider.resolve()
+        assertEquals(true, source.lastAttributes?.getOrNull(CallerHasValidCachedCredentials))
+
+        clock.advance(1.minutes)
+        provider.invalidate(first)
+        provider.resolve()
+        assertEquals(false, source.lastAttributes?.getOrNull(CallerHasValidCachedCredentials), "rejected")
+
+        clock.advance(1.hours) // past the expiration
+        provider.resolve()
+        assertEquals(false, source.lastAttributes?.getOrNull(CallerHasValidCachedCredentials), "expired")
     }
 
     @Test
