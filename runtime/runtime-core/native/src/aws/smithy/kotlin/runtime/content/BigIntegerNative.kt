@@ -8,6 +8,17 @@ import com.ionspin.kotlin.bignum.integer.util.fromTwosComplementByteArray
 import com.ionspin.kotlin.bignum.integer.util.toTwosComplementByteArray
 import com.ionspin.kotlin.bignum.integer.BigInteger as IonSpinBigInteger
 
+private val INTEGER_PATTERN = Regex("[+-]?[0-9]+")
+
+/**
+ * Parses a base-10 integer string, accepting only what `java.math.BigInteger(String)` accepts. ionspin also parses
+ * decimal and exponent notation (e.g., `1.0`, `1e3`), and expanding a large exponent takes unbounded time and memory.
+ */
+private fun parseInteger(value: String): IonSpinBigInteger {
+    if (!INTEGER_PATTERN.matches(value)) throw NumberFormatException("Invalid integer: $value")
+    return IonSpinBigInteger.parseString(value, 10)
+}
+
 public actual class BigInteger internal constructor(internal val delegate: IonSpinBigInteger) :
     Number(),
     Comparable<BigInteger> {
@@ -26,7 +37,7 @@ public actual class BigInteger internal constructor(internal val delegate: IonSp
         }
     }
 
-    public actual constructor(value: String) : this(IonSpinBigInteger.parseString(value, 10))
+    public actual constructor(value: String) : this(parseInteger(value))
     public actual constructor(bytes: ByteArray) : this(IonSpinBigInteger.fromTwosComplementByteArray(bytes))
 
     public actual override fun toByte(): Byte = delegate.byteValue(exactRequired = false)

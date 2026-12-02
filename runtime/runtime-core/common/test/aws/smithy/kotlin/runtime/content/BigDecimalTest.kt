@@ -70,6 +70,21 @@ class BigDecimalTest {
     }
 
     @Test
+    fun testTrailingZeroesPreservedByMantissaAndExponent() {
+        val tests = mapOf(
+            ("150" to 0) to "1.50",
+            ("-150" to 0) to "-1.50",
+            ("5" to -3) to "0.005",
+            ("-5" to -3) to "-0.005",
+            ("100" to 2) to "100",
+        )
+        tests.forEach { (input, expected) ->
+            val (mantissa, exponent) = input
+            assertEquals(expected, BigDecimal(BigInteger(mantissa), exponent).toPlainString(), "Wrong plain string for $input")
+        }
+    }
+
+    @Test
     fun testTrailingZeroesPreservedByParsing() {
         val tests = mapOf(
             "0.10" to "0.10",
