@@ -379,20 +379,27 @@ public class ResilientCachingCredentialsProvider(
     override suspend fun invalidate(rejectedIdentity: Identity) {
         if (closed.value) return
         val rejected = rejectedIdentity as? Credentials ?: return
-        invalidation.record(rejected)
         if (refreshLock.tryLock()) {
             try {
-                val current = state.value
+                // A rejection of credentials this cache no longer holds is stale: a refresh has already replaced
+                // them. Recording it would make a later refresh that legitimately returns them count as failed.
+                val current = state.value ?: return
+                if (current.credentials.accessKeyId != rejected.accessKeyId) return
+                invalidation.record(rejected)
                 val now = clock.now()
-                val allowedAt = current?.nextRefreshAllowedAt
-                if (current != null && invalidation.isRejected(current.credentials) && allowedAt != null &&
-                    allowedAt > now + MAX_BACKOFF_AFTER_INVALIDATION
-                ) {
+                val allowedAt = current.nextRefreshAllowedAt
+                if (allowedAt != null && allowedAt > now + MAX_BACKOFF_AFTER_INVALIDATION) {
                     state.value = current.withBackoff(now, jitter.refreshBackoff(Duration.ZERO))
                 }
             } finally {
                 refreshLock.unlock()
             }
+        } else {
+            // A refresh holds the lock. Record without waiting for it: it checks what it fetched against the recorded
+            // rejections. Skipped when the cached credentials already have a different access key ID, so the
+            // rejection is already stale.
+            val current = state.value
+            if (current == null || current.credentials.accessKeyId == rejected.accessKeyId) invalidation.record(rejected)
         }
         coroutineContext.trace<ResilientCachingCredentialsProvider> {
             "credentials were rejected by the target service; a refresh is due on the next resolution"
