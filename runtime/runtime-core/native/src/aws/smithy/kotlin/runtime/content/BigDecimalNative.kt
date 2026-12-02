@@ -12,7 +12,6 @@ import com.ionspin.kotlin.bignum.integer.BigInteger as IonSpinBigInteger
 /**
  * Rounding mode paired with every scale handed to ionspin. ionspin requires a non-NONE mode whenever a scale is set,
  * but since we only ever apply a scale at least as large as the value's actual fractional digits, no rounding occurs.
- * This matches the mode ionspin itself uses in [IonSpinBigDecimal.scale] for values without a decimal mode.
  */
 private val SCALE_ROUNDING_MODE = RoundingMode.ROUND_HALF_AWAY_FROM_ZERO
 
@@ -32,7 +31,7 @@ private val IonSpinBigDecimal.nonNegativeScale: Long
  */
 private fun IonSpinBigDecimal.withScale(scale: Long): IonSpinBigDecimal {
     val unscaled = IonSpinBigDecimal.fromBigIntegerWithExponent(significand, exponent)
-    return if (scale > 0) unscaled.scale(scale) else unscaled
+    return if (scale > 0) unscaled.scale(scale, SCALE_ROUNDING_MODE) else unscaled
 }
 
 /**
@@ -78,9 +77,8 @@ public actual class BigDecimal private constructor(private val delegate: IonSpin
 
         /**
          * Applies [op] with exact (unlimited precision, unscaled) arithmetic, then restores the larger of the operands'
-         * scales as `java.math.BigDecimal` does for addition and subtraction. ionspin's own scaled arithmetic can't be
-         * relied upon here: it drops the scale when only one operand has one or when either operand is zero, and
-         * `subtract` consults the receiver's scale rather than the supplied mode.
+         * scales as `java.math.BigDecimal` does for addition and subtraction. ionspin's rules for carrying decimal modes
+         * through arithmetic differ from `java.math.BigDecimal`'s.
          */
         fun scaledArithmetic(
             left: BigDecimal,
