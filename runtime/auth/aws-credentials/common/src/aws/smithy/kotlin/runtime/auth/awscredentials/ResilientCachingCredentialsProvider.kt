@@ -217,12 +217,14 @@ public class ResilientCachingCredentialsProvider(
      * small allocation per source call, not per request. [CallerHasCachedCredentials] tells the source whether a
      * failure would leave this instance with credentials to fall back on.
      * [CallerRejectedAccessKeyId] names the cached credentials when a target service rejected them, so a source that
-     * would return them unchanged obtains new ones.
+     * would return them unchanged obtains new ones. [CallerHasValidCachedCredentials] tells it whether those
+     * credentials are still valid: cached, unexpired and not rejected.
      */
     private suspend fun fetch(attributes: Attributes, current: CacheEntry?): Credentials = source.resolve(
         attributes.toMutableAttributes().apply {
             set(CallerOwnsCredentialsRefresh, true)
             set(CallerHasCachedCredentials, current != null)
+            set(CallerHasValidCachedCredentials, current != null && current.isValidAt(clock.now()))
             if (current != null && invalidation.isRejected(current.credentials)) {
                 set(CallerRejectedAccessKeyId, current.credentials.accessKeyId)
             } else {
@@ -241,7 +243,9 @@ public class ResilientCachingCredentialsProvider(
      * produce credentials from different providers with different policies.
      *
      * A source that returns already-expired credentials while others are cached is treated as a failed refresh, not a
-     * success — the credential-expiration-extension case, generalized from IMDS to every static-stability provider.
+     * success — the credential-expiration-extension case, generalized from IMDS to every static-stability provider. So
+     * is a source that returns credentials a target service rejected, including a rejection recorded while this refresh
+     * was in flight.
      */
     private suspend fun install(fetched: Credentials, previous: CacheEntry?): CacheEntry {
         val policy = policyFor(fetched)
@@ -263,7 +267,25 @@ public class ResilientCachingCredentialsProvider(
         val expired = fetched.expiration?.let { it <= now } == true
         if (policy.staticStability && expired && previous != null) {
             // Fall back to the previous entry, which keeps its own policy — it describes its own credentials.
-            return onExpiredResponse(previous, fetched)
+            return keepCachedAfter(previous, "the credential source returned credentials that have already expired (expiration=${fetched.expiration})")
+        }
+
+        // Credentials without an expiration cannot follow the refresh windows or the backoff. Obtained that way on the
+        // initial fetch they keep the existing behavior for their whole lifetime, but from a static-stability source
+        // whose cached credentials do have one, such a response is an anomaly rather than a replacement: a failed
+        // refresh. A source this feature does not govern keeps its existing behavior: a chain can legitimately move
+        // from dated credentials to, say, long-term keys.
+        if (policy.staticStability && fetched.expiration == null && previous?.expiresAt != null) {
+            return keepCachedAfter(previous, "the credential source returned credentials without an expiration")
+        }
+
+        // Sources such as IMDS and container endpoints keep returning the same credentials until they rotate them, so
+        // the refresh a rejection triggers can hand the rejected credentials straight back. Installing them would
+        // count as a success and clear the backoff, and every rejected request would call the source again. It is a
+        // failed refresh instead, and the rejection stays recorded, so the next refresh is checked too. A rejection
+        // recorded while this refresh was in flight is honored the same way.
+        if (previous != null && invalidation.isRejected(fetched)) {
+            return keepCachedAfter(previous, "the credential source returned the credentials the target service rejected")
         }
 
         val entry = timing.entryFor(fetched, policy, now)
@@ -276,10 +298,7 @@ public class ResilientCachingCredentialsProvider(
         }
         state.value = entry
         errors.clear()
-        // Cleared unconditionally, including when the source hands back the same access key ID it just had - a
-        // source vending long-term keys will. Keeping the marker in that case would leave the entry permanently
-        // mandatory and attempt a refresh on every resolve; clearing it costs one refresh per rejection, which the
-        // refresh backoff already bounds.
+        // The installed credentials are none of the rejected ones, so every recorded rejection is now stale.
         invalidation.clear()
         coroutineContext.trace<ResilientCachingCredentialsProvider> {
             "refreshed credentials from ${fetched.providerName ?: "unknown provider"}; " +
@@ -290,17 +309,16 @@ public class ResilientCachingCredentialsProvider(
     }
 
     /**
-     * The source returned credentials that are already expired. Keep using what we have and back off, matching the
-     * behavior IMDS implements today for its own credentials.
+     * The source answered, but with credentials that cannot replace [entry]: keep using what we have and back off, as
+     * after any other failed refresh. [reason] says why the response was refused.
      */
-    private suspend fun onExpiredResponse(entry: CacheEntry, fetched: Credentials): CacheEntry {
+    private suspend fun keepCachedAfter(entry: CacheEntry, reason: String): CacheEntry {
         val now = clock.now()
         val backoff = jitter.refreshBackoff(backoffLifetime(entry, now))
         val updated = entry.withBackoff(now, backoff)
         state.value = updated
         coroutineContext.logger<ResilientCachingCredentialsProvider>().warn {
-            "Credential refresh failed: the credential source returned credentials that have already expired " +
-                "(expiration=${fetched.expiration}). The SDK will continue using cached credentials. " +
+            "Credential refresh failed: $reason. The SDK will continue using cached credentials. " +
                 "A refresh of these credentials will be attempted again after ${backoff.inWholeSeconds} seconds."
         }
         return updated
@@ -330,6 +348,9 @@ public class ResilientCachingCredentialsProvider(
      */
     private fun backoffLifetime(entry: CacheEntry, now: Instant): Duration = if (invalidation.isRejected(entry.credentials)) Duration.ZERO else entry.remainingLifetime(now)
 
+    /** Whether the cached credentials still authorize requests: not past their expiration, and not rejected. */
+    private fun CacheEntry.isValidAt(now: Instant): Boolean = !invalidation.isRejected(credentials) && (expiresAt == null || now < expiresAt)
+
     private fun staleOrThrow(entry: CacheEntry, cause: Throwable?): Credentials = entry.usableAt(clock.now()) ?: throw CredentialsProviderException(
         "Credential refresh failed and the cached credentials for " +
             "${entry.credentials.providerName ?: "an unknown provider"} are expired",
@@ -341,9 +362,15 @@ public class ResilientCachingCredentialsProvider(
      * returning it again.
      *
      * By design this does **not** discard the credentials and does **not** bypass the refresh backoff — it upgrades
-     * the next resolution to the mandatory path, which is still gated. No cache entry is rewritten: the deadlines
-     * continue to describe the credentials they were computed from, and the [Credentials] object itself is never
-     * modified (rewriting its expiration would hand a falsified expiry to the signer).
+     * the next resolution to the mandatory path, which is still gated. It can shorten an active backoff: a backoff
+     * installed while the credentials had lifetime left can last up to 10 minutes, so if more than 90 seconds of it
+     * remain, it is redrawn as for expired credentials (60 to 90 seconds), to limit how long requests are signed with
+     * credentials the service rejected. The refresh windows are not rewritten: the deadlines continue to describe the
+     * credentials they were computed from, and the [Credentials] object itself is never modified (rewriting its
+     * expiration would hand a falsified expiry to the signer).
+     *
+     * Recording the rejection never waits for the refresh lock. The backoff is shortened only when the lock is free;
+     * a refresh that holds it applies the rejection itself when it completes.
      *
      * The parameter stays [Identity] because [invalidate] is declared on `IdentityProvider`, whose implementors
      * include token providers that have no access key. Narrowing to [Credentials] is this cache's business, not
@@ -353,6 +380,20 @@ public class ResilientCachingCredentialsProvider(
         if (closed.value) return
         val rejected = rejectedIdentity as? Credentials ?: return
         invalidation.record(rejected)
+        if (refreshLock.tryLock()) {
+            try {
+                val current = state.value
+                val now = clock.now()
+                val allowedAt = current?.nextRefreshAllowedAt
+                if (current != null && invalidation.isRejected(current.credentials) && allowedAt != null &&
+                    allowedAt > now + MAX_BACKOFF_AFTER_INVALIDATION
+                ) {
+                    state.value = current.withBackoff(now, jitter.refreshBackoff(Duration.ZERO))
+                }
+            } finally {
+                refreshLock.unlock()
+            }
+        }
         coroutineContext.trace<ResilientCachingCredentialsProvider> {
             "credentials were rejected by the target service; a refresh is due on the next resolution"
         }
@@ -368,6 +409,12 @@ public class ResilientCachingCredentialsProvider(
 
     override fun toString(): String = "${this.simpleClassName}: ${this.source}"
 }
+
+/**
+ * The longest refresh backoff left in place when a target service rejects the cached credentials: the upper bound of
+ * the backoff for credentials with no remaining lifetime.
+ */
+private val MAX_BACKOFF_AFTER_INVALIDATION = 90.seconds
 
 /**
  * Wraps this provider in a [ResilientCachingCredentialsProvider].
