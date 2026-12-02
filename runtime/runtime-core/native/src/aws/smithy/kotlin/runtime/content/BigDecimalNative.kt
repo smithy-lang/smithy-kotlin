@@ -44,7 +44,15 @@ private fun parseScale(value: String): Long {
     return fractionDigits - exponent
 }
 
+/**
+ * The decimal string grammar of `java.math.BigDecimal(String)`, limited to ASCII digits. ionspin ignores some malformed
+ * input (e.g., `e5`, `1e5e5`), and [parseScale] assumes a well-formed string.
+ */
+private val DECIMAL_PATTERN = Regex("[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?")
+
 private fun parseWithScale(value: String): IonSpinBigDecimal {
+    // The input may be a large server-supplied value, so it's left out of the message
+    if (!DECIMAL_PATTERN.matches(value)) throw NumberFormatException("Invalid decimal string")
     val scale = parseScale(value)
     // Bound the scale before parsing because ionspin materializes it as trailing zeroes in the significand
     assertExponent(scale)

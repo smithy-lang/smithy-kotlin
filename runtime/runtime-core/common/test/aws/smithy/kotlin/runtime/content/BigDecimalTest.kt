@@ -7,6 +7,7 @@ package aws.smithy.kotlin.runtime.content
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.fail
 
 class BigDecimalTest {
@@ -20,6 +21,31 @@ class BigDecimalTest {
     @Test
     fun testBadBigDecimal() {
         assertFails { BigDecimal("1234567890.1234567890foo") }
+    }
+
+    @Test
+    fun testMalformedBigDecimalRejected() {
+        val tests = listOf(
+            "", "+", "-", ".", "e5", "E", "1e", "1e+", "1ee2", "1e5e5", "1.0e5e5", "1.2.3", "1.2.3e-99999",
+            "1.x", "--1", "1-2", " 1", "1 ", "0x10", "1." + "x".repeat(1001),
+        )
+        tests.forEach {
+            assertFailsWith<NumberFormatException>("Expected \"${it.take(20)}\" to be rejected") { BigDecimal(it) }
+        }
+    }
+
+    @Test
+    fun testWellFormedBigDecimalAccepted() {
+        val tests = mapOf(
+            "1." to "1",
+            ".5" to "0.5",
+            "+1.5" to "1.5",
+            "-.5E+1" to "-5",
+            "1E2" to "100",
+        )
+        tests.forEach { (input, expected) ->
+            assertEquals(expected, BigDecimal(input).toPlainString(), "Wrong plain string for $input")
+        }
     }
 
     @Test
