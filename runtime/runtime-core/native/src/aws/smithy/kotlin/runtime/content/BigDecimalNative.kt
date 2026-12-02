@@ -74,8 +74,7 @@ public actual class BigDecimal private constructor(private val delegate: IonSpin
 
         /**
          * Applies [op] with exact (unlimited precision, unscaled) arithmetic, then restores the larger of the operands'
-         * scales as `java.math.BigDecimal` does for addition and subtraction. The result scale is set here instead of
-         * relying on how ionspin carries decimal modes through arithmetic.
+         * scales as `java.math.BigDecimal` does for addition and subtraction.
          */
         fun scaledArithmetic(
             left: BigDecimal,
