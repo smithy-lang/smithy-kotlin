@@ -154,8 +154,7 @@ public class ResilientCachingCredentialsProvider(
                     errors.record(ex, jitter.errorCacheTtl())
                     throw ex
                 }
-                onRefreshFailed(current, ex)
-                current.credentials
+                onRefreshFailed(current, ex).credentials
             }
         } finally {
             refreshLock.unlock()
@@ -204,8 +203,8 @@ public class ResilientCachingCredentialsProvider(
             }
             if (current == null) throw ex // nothing cached: nothing to be stable against
             // With nothing left to serve there is no backoff to install, and no cached credentials to continue with.
-            if (current.usableAt(clock.now()) != null) onRefreshFailed(current, ex)
-            staleOrThrow(current, ex)
+            val kept = if (current.usableAt(clock.now()) != null) onRefreshFailed(current, ex) else current
+            staleOrThrow(kept, ex)
         }
     }
 
@@ -314,8 +313,9 @@ public class ResilientCachingCredentialsProvider(
      */
     private suspend fun keepCachedAfter(entry: CacheEntry, reason: String): CacheEntry {
         val now = clock.now()
-        val backoff = jitter.refreshBackoff(backoffLifetime(entry, now))
-        val updated = entry.withBackoff(now, backoff)
+        val kept = expireIfRejected(entry, now)
+        val backoff = jitter.refreshBackoff(backoffLifetime(kept, now))
+        val updated = kept.withBackoff(now, backoff)
         state.value = updated
         coroutineContext.logger<ResilientCachingCredentialsProvider>().warn {
             "Credential refresh failed: $reason. The SDK will continue using cached credentials. " +
@@ -325,26 +325,36 @@ public class ResilientCachingCredentialsProvider(
     }
 
     /**
-     * A refresh failed for a recoverable reason: install the backoff and warn.
+     * A refresh failed for a recoverable reason: install the backoff, warn, and return the entry now cached.
      *
      * [withBackoff] is what keeps the refresh windows fixed across repeated failures; see its documentation. The
      * message wording is chosen so the text is comparable across AWS SDKs, and `ex` is passed to the logger so the
      * credential source's own error is included.
      */
-    private suspend fun onRefreshFailed(entry: CacheEntry, ex: Throwable) {
+    private suspend fun onRefreshFailed(entry: CacheEntry, ex: Throwable): CacheEntry {
         val now = clock.now()
-        val backoff = jitter.refreshBackoff(backoffLifetime(entry, now))
-        state.value = entry.withBackoff(now, backoff)
+        val kept = expireIfRejected(entry, now)
+        val backoff = jitter.refreshBackoff(backoffLifetime(kept, now))
+        val updated = kept.withBackoff(now, backoff)
+        state.value = updated
         coroutineContext.logger<ResilientCachingCredentialsProvider>().warn(ex) {
             "Credential refresh failed: ${ex.message}. The SDK will continue using cached credentials. " +
                 "A refresh of these credentials will be attempted again after ${backoff.inWholeSeconds} seconds."
         }
+        return updated
     }
 
     /**
+     * After a failed refresh, the cached credentials expire now if a target service rejected them. [invalidate] does
+     * this itself when it can take the refresh lock; a rejection recorded while a refresh held the lock is applied
+     * here, before the backoff is computed.
+     */
+    private fun expireIfRejected(entry: CacheEntry, now: Instant): CacheEntry = if (invalidation.isRejected(entry.credentials)) entry.withExpirationAt(now) else entry
+
+    /**
      * The remaining lifetime the refresh backoff is computed from. Rejected credentials count as expired, so a refresh
-     * that fails after an invalidation backs off as it would for expired credentials. The entry itself keeps the
-     * expiration the source stated: it is what the signer is given, and [invalidate] never rewrites it.
+     * that fails after an invalidation backs off as it would for expired credentials. For dated credentials with static
+     * stability [CacheEntry.withExpirationAt] already makes that so; this also covers the credentials it leaves unchanged.
      */
     private fun backoffLifetime(entry: CacheEntry, now: Instant): Duration = if (invalidation.isRejected(entry.credentials)) Duration.ZERO else entry.remainingLifetime(now)
 
@@ -365,12 +375,14 @@ public class ResilientCachingCredentialsProvider(
      * the next resolution to the mandatory path, which is still gated. It can shorten an active backoff: a backoff
      * installed while the credentials had lifetime left can last up to 10 minutes, so if more than 90 seconds of it
      * remain, it is redrawn as for expired credentials (60 to 90 seconds), to limit how long requests are signed with
-     * credentials the service rejected. The refresh windows are not rewritten: the deadlines continue to describe the
-     * credentials they were computed from, and the [Credentials] object itself is never modified (rewriting its
-     * expiration would hand a falsified expiry to the signer).
+     * credentials the service rejected. The cached credentials expire now ([CacheEntry.withExpirationAt]), so until a refresh
+     * succeeds, what this cache returns is marked as expired.
      *
-     * Recording the rejection never waits for the refresh lock. The backoff is shortened only when the lock is free;
-     * a refresh that holds it applies the rejection itself when it completes.
+     * Recording the rejection never waits for the refresh lock. The expiration and the backoff are changed here only
+     * when the lock is free. Otherwise the rejection stays recorded, and a refresh that holds the lock fails if it
+     * returns the rejected credentials; if it fails for any reason, the cached credentials expire then. A call that holds
+     * the lock but returns without refreshing leaves the expiration unchanged; the rejection still routes the next
+     * resolution through the mandatory refresh path.
      *
      * The parameter stays [Identity] because [invalidate] is declared on `IdentityProvider`, whose implementors
      * include token providers that have no access key. Narrowing to [Credentials] is this cache's business, not
@@ -387,10 +399,14 @@ public class ResilientCachingCredentialsProvider(
                 if (current.credentials.accessKeyId != rejected.accessKeyId) return
                 invalidation.record(rejected)
                 val now = clock.now()
-                val allowedAt = current.nextRefreshAllowedAt
-                if (allowedAt != null && allowedAt > now + MAX_BACKOFF_AFTER_INVALIDATION) {
-                    state.value = current.withBackoff(now, jitter.refreshBackoff(Duration.ZERO))
+                val expired = current.withExpirationAt(now)
+                val allowedAt = expired.nextRefreshAllowedAt
+                val updated = if (allowedAt != null && allowedAt > now + MAX_BACKOFF_AFTER_INVALIDATION) {
+                    expired.withBackoff(now, jitter.refreshBackoff(Duration.ZERO))
+                } else {
+                    expired
                 }
+                state.value = updated
             } finally {
                 refreshLock.unlock()
             }

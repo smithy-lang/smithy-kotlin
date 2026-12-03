@@ -53,6 +53,12 @@ class ResilientCachingCredentialsProviderTest {
         jitter = jitter,
     )
 
+    /** [actual] is [original] with its expiration moved to [expiredAt], as after a rejection by a target service. */
+    private fun assertExpiredCopy(original: Credentials, actual: Credentials, expiredAt: Instant, message: String? = null) {
+        assertEquals(original.accessKeyId, actual.accessKeyId, message)
+        assertEquals(expiredAt, actual.expiration, message)
+    }
+
     // --- cached credential behavior ---
 
     @Test
@@ -404,10 +410,10 @@ class ResilientCachingCredentialsProviderTest {
 
         provider.resolve()
         provider.invalidate(rejected)
-        assertSame(rejected, provider.resolve(), "the refresh fails and the rejected credentials are kept")
+        assertExpiredCopy(rejected, provider.resolve(), epoch, "the refresh fails and the rejected credentials are kept, expired")
 
         assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "computed as for expired credentials, not two hours")
-        assertEquals(epoch + 2.hours, provider.cachedEntry?.expiresAt, "the entry keeps the stated expiration")
+        assertEquals(epoch, provider.cachedEntry?.expiresAt, "the entry expired when the credentials were rejected")
 
         clock.advance(75.seconds)
         assertEquals("AKID2", provider.resolve().accessKeyId)
@@ -728,7 +734,7 @@ class ResilientCachingCredentialsProviderTest {
         assertEquals(2, source.callCount)
 
         provider.invalidate(first)
-        assertSame(first, provider.resolve(), "a rejection does not license an immediate retry")
+        assertExpiredCopy(first, provider.resolve(), epoch + 1.hours, "a rejection does not license an immediate retry")
         assertEquals(2, source.callCount)
 
         // but the marker was re-armed, so the refresh happens once the backoff lapses
@@ -763,7 +769,7 @@ class ResilientCachingCredentialsProviderTest {
 
         provider.invalidate(first)
         assertEquals(epoch + 1.hours + 75.seconds, provider.cachedEntry?.nextRefreshAllowedAt, "redrawn as for expired credentials")
-        assertSame(first, provider.resolve(), "still a backoff: the rejection does not bypass it")
+        assertExpiredCopy(first, provider.resolve(), epoch + 1.hours, "still a backoff: the rejection does not bypass it")
         assertEquals(2, source.callCount)
 
         clock.advance(75.seconds)
@@ -805,7 +811,7 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
-    fun testInvalidationRewritesNothing() = runTest {
+    fun testInvalidationDoesNotModifyCredentialsAlreadyReturned() = runTest {
         val clock = ManualClock(epoch)
         val first = testCredentials("AKID1", epoch + 2.hours, stable)
         val source = TestCredentialsProvider(listOf(Result.success(first)))
@@ -814,8 +820,85 @@ class ResilientCachingCredentialsProviderTest {
         val resolved = provider.resolve()
         provider.invalidate(first)
 
-        assertSame(first, resolved, "the Credentials object is never modified")
-        assertEquals(epoch + 2.hours, resolved.expiration, "no falsified expiry is handed to the signer")
+        assertSame(first, resolved, "the cache replaces its entry; it never modifies a Credentials object")
+        assertEquals(epoch + 2.hours, resolved.expiration, "credentials already handed out keep their expiration")
+    }
+
+    @Test
+    fun testInvalidationExpiresTheCachedCredentials() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 1.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.failure(ClientException("unavailable")),
+                Result.success(testCredentials("AKID2", epoch + 2.hours, stable)),
+            ),
+        )
+        val jitter = TestJitter(backoff = 75.seconds)
+        val provider = cache(source, clock, jitter = jitter)
+
+        provider.resolve()
+        clock.advance(2.minutes)
+        provider.invalidate(first)
+        val invalidatedAt = clock.now()
+        assertEquals(invalidatedAt, provider.cachedEntry?.expiresAt, "the cached credentials expire when rejected")
+
+        clock.advance(1.seconds)
+        // The next resolution takes the blocking mandatory path; its refresh fails, so the cached credentials are kept.
+        assertExpiredCopy(first, provider.resolve(), invalidatedAt, "kept, with the expiration the rejection set")
+        assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "the backoff for credentials with no lifetime left")
+        assertEquals(2, source.callCount)
+
+        clock.advance(75.seconds)
+        assertEquals("AKID2", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testARejectionDuringAFailedInFlightRefreshExpiresTheCachedCredentialsAtTheFailure() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val gate = CompletableDeferred<Unit>()
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.failure(ClientException("unavailable")),
+                Result.success(testCredentials("AKID2", epoch + 2.hours, stable)),
+            ),
+            onResolve = { call -> if (call == 1) gate.await() },
+        )
+        val jitter = TestJitter(backoff = 75.seconds)
+        val provider = cache(source, clock, jitter = jitter)
+
+        provider.resolve()
+        clock.advance(1.hours + 15.minutes) // advisory, with 45 minutes left
+
+        coroutineScope {
+            val refresh = async { provider.resolve() }
+            yield()
+            provider.invalidate(first) // the refresh holds the lock
+            assertEquals(epoch + 2.hours, provider.cachedEntry?.expiresAt, "the expiration can't move while the refresh runs")
+            clock.advance(1.seconds)
+            gate.complete(Unit)
+            assertExpiredCopy(first, refresh.await(), epoch + 1.hours + 15.minutes + 1.seconds, "expired at the failure")
+        }
+
+        assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "the backoff for expired credentials, not 45 minutes")
+        clock.advance(75.seconds)
+        assertEquals("AKID2", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testInvalidationLeavesTheExpirationOfCredentialsWithoutStaticStability() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, CredentialsRefreshBehavior.NonRefreshable)
+        val source = TestCredentialsProvider(listOf(Result.success(first), Result.failure(ClientException("unavailable"))))
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        provider.invalidate(first)
+        // Expiring them now would make them unusable: without static stability, expired credentials aren't served.
+        assertEquals(epoch + 2.hours, provider.cachedEntry?.expiresAt)
     }
 
     @Test
@@ -921,10 +1004,10 @@ class ResilientCachingCredentialsProviderTest {
 
         provider.resolve()
         provider.invalidate(first)
-        assertSame(first, provider.resolve(), "a failed refresh keeps the cached credentials")
+        assertExpiredCopy(first, provider.resolve(), epoch, "a failed refresh keeps the cached credentials")
         assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "the backoff is computed as for expired credentials")
 
-        assertSame(first, provider.resolve(), "the backoff holds: no call per rejected request")
+        assertExpiredCopy(first, provider.resolve(), epoch, "the backoff holds: no call per rejected request")
         assertEquals(2, source.callCount)
 
         clock.advance(75.seconds)
@@ -956,11 +1039,12 @@ class ResilientCachingCredentialsProviderTest {
             // The rejection arrives while the refresh holds the lock; recording it does not wait for the lock.
             provider.invalidate(first)
             gate.complete(Unit)
-            assertSame(first, refresh.await())
+            // Applied when the refresh fails, since the rejection could not move the expiration while it was in flight.
+            assertExpiredCopy(first, refresh.await(), epoch + 1.hours)
         }
 
         assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "failed, with the backoff for expired credentials")
-        assertSame(first, provider.resolve())
+        assertExpiredCopy(first, provider.resolve(), epoch + 1.hours)
         assertEquals(2, source.callCount)
         clock.advance(75.seconds)
         assertEquals("AKID2", provider.resolve().accessKeyId)
