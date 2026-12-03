@@ -6,7 +6,7 @@ package aws.smithy.kotlin.runtime.hashing.pure
 
 /**
  * Pure-Kotlin MD5 (RFC 1321). Compresses all whole blocks of one update in a single call. The block function is
- * platform-specific ([md5ProcessBlocks]): native and the JVM's JIT prefer different code shapes.
+ * platform-specific ([md5ProcessBlocks]): native/wasmJs and the JVM's JIT prefer different code shapes.
  */
 internal class PureMd5 : MerkleDamgardHash(bigEndianLength = false) {
     override val digestSizeBytes: Int = 16

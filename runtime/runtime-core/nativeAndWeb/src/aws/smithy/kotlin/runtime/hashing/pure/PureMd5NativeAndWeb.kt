@@ -7,7 +7,7 @@ package aws.smithy.kotlin.runtime.hashing.pure
 internal actual val MD5_WORDS_SIZE: Int = 0
 
 /**
- * Native MD5 block function: all 64 steps written out with literal constants and shifts, the message words in locals
+ * Native and wasmJs MD5 block function (tuned on native; wasmJs shares it untuned): all 64 steps written out with literal constants and shifts, the message words in locals
  * x0..x15 and the state variables renamed each step instead of moved, so nothing round-trips through memory.
  */
 internal actual fun md5ProcessBlocks(state: IntArray, words: IntArray, input: ByteArray, offset: Int, count: Int) {

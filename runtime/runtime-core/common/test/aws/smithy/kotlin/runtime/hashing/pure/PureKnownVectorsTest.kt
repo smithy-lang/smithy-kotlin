@@ -5,7 +5,7 @@
 package aws.smithy.kotlin.runtime.hashing.pure
 
 import aws.smithy.kotlin.runtime.hashing.HashFunction
-import aws.smithy.kotlin.runtime.hashing.HashSupplier
+import aws.smithy.kotlin.runtime.hashing.assertHmacVectors
 import aws.smithy.kotlin.runtime.hashing.hmac
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,8 +17,6 @@ private fun HashFunction.hexDigest(input: ByteArray, repeat: Int = 1): String {
     repeat(repeat) { update(input) }
     return digest().toHexString()
 }
-
-private fun bytes(length: Int, values: (Int) -> Int): ByteArray = ByteArray(length) { values(it).toByte() }
 
 class PureMd5KnownVectorsTest {
     // https://www.ietf.org/rfc/rfc1321.txt
@@ -113,99 +111,9 @@ class PureSha256KnownVectorsTest {
     }
 }
 
-private const val PANGRAM = "The quick brown fox jumps over the lazy dog"
-private const val RFC2202_LARGE_KEY = "Test Using Larger Than Block-Size Key - Hash Key First"
-private const val RFC2202_LARGE_KEY_AND_DATA = "Test Using Larger Than Block-Size Key and Larger Than One Block-Size Data"
-
-private data class HmacVector(val key: ByteArray, val data: ByteArray, val expected: String) {
-    constructor(key: String, data: String, expected: String) : this(key.encodeToByteArray(), data.encodeToByteArray(), expected)
-    constructor(key: ByteArray, data: String, expected: String) : this(key, data.encodeToByteArray(), expected)
-}
-
-@OptIn(ExperimentalStdlibApi::class)
 class PureHmacKnownVectorsTest {
-    private fun assertVectors(name: String, hash: HashSupplier, vectors: List<HmacVector>) {
-        vectors.forEachIndexed { i, (key, data, expected) ->
-            assertEquals(expected, hmac(key, data, hash).toHexString(), "$name case ${i + 1}")
-        }
-    }
-
-    // https://en.wikipedia.org/wiki/HMAC#Examples
     @Test
-    fun testPangram() {
-        assertVectors("HMAC-MD5 pangram", ::PureMd5, listOf(HmacVector("key", PANGRAM, "80070713463e7749b90c2dc24911e275")))
-        assertVectors("HMAC-SHA1 pangram", ::PureSha1, listOf(HmacVector("key", PANGRAM, "de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9")))
-        assertVectors(
-            "HMAC-SHA256 pangram",
-            ::PureSha256,
-            listOf(
-                HmacVector("key", PANGRAM, "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"),
-                HmacVector(PANGRAM.repeat(2), "message", "5597b93a2843078cbb0c920ae41dfe20f1685e10c67e423c11ab91adfc319d12"),
-            ),
-        )
-    }
-
-    // https://datatracker.ietf.org/doc/html/rfc4231 test cases 1-4, 6, 7 (case 5 is truncated; checked by prefix below)
-    @Test
-    fun testRfc4231Sha256() {
-        assertVectors(
-            "RFC 4231 HMAC-SHA256",
-            ::PureSha256,
-            listOf(
-                HmacVector(bytes(20) { 0x0b }, "Hi There", "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"),
-                HmacVector("Jefe", "what do ya want for nothing?", "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"),
-                HmacVector(bytes(20) { 0xaa }, bytes(50) { 0xdd }, "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"),
-                HmacVector(bytes(25) { it + 1 }, bytes(50) { 0xcd }, "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b"),
-                HmacVector(
-                    bytes(131) { 0xaa },
-                    "Test Using Larger Than Block-Size Key - Hash Key First",
-                    "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54",
-                ),
-                HmacVector(
-                    bytes(131) { 0xaa },
-                    "This is a test using a larger than block-size key and a larger than block-size data. The key " +
-                        "needs to be hashed before being used by the HMAC algorithm.",
-                    "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2",
-                ),
-            ),
-        )
-
-        val truncated = hmac(bytes(20) { 0x0c }, "Test With Truncation".encodeToByteArray(), ::PureSha256).toHexString()
-        assertEquals("a3b6167473100ee06e0c796c2955552b", truncated.take(32), "RFC 4231 HMAC-SHA256 case 5")
-    }
-
-    // https://datatracker.ietf.org/doc/html/rfc2202 test cases 1-7
-    @Test
-    fun testRfc2202Md5() {
-        assertVectors(
-            "RFC 2202 HMAC-MD5",
-            ::PureMd5,
-            listOf(
-                HmacVector(bytes(16) { 0x0b }, "Hi There", "9294727a3638bb1c13f48ef8158bfc9d"),
-                HmacVector("Jefe", "what do ya want for nothing?", "750c783e6ab0b503eaa86e310a5db738"),
-                HmacVector(bytes(16) { 0xaa }, bytes(50) { 0xdd }, "56be34521d144c88dbb8c733f0e8b3f6"),
-                HmacVector(bytes(25) { it + 1 }, bytes(50) { 0xcd }, "697eaf0aca3a3aea3a75164746ffaa79"),
-                HmacVector(bytes(16) { 0x0c }, "Test With Truncation", "56461ef2342edc00f9bab995690efd4c"),
-                HmacVector(bytes(80) { 0xaa }, RFC2202_LARGE_KEY, "6b1ab7fe4bd7bf8f0b62e6ce61b9d0cd"),
-                HmacVector(bytes(80) { 0xaa }, RFC2202_LARGE_KEY_AND_DATA, "6f630fad67cda0ee1fb1f562db3aa53e"),
-            ),
-        )
-    }
-
-    @Test
-    fun testRfc2202Sha1() {
-        assertVectors(
-            "RFC 2202 HMAC-SHA1",
-            ::PureSha1,
-            listOf(
-                HmacVector(bytes(20) { 0x0b }, "Hi There", "b617318655057264e28bc0b6fb378c8ef146be00"),
-                HmacVector("Jefe", "what do ya want for nothing?", "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"),
-                HmacVector(bytes(20) { 0xaa }, bytes(50) { 0xdd }, "125d7342b9ac11cd91a39af48aa17b4f63f175d3"),
-                HmacVector(bytes(25) { it + 1 }, bytes(50) { 0xcd }, "4c9007f4026250c6bc8414f9bf50c86c2d7235da"),
-                HmacVector(bytes(20) { 0x0c }, "Test With Truncation", "4c1a03424b55e07fe7f27be1d58bb9324a9a5a04"),
-                HmacVector(bytes(80) { 0xaa }, RFC2202_LARGE_KEY, "aa4ae5e15272d00e95705637ce8a3b55ed402112"),
-                HmacVector(bytes(80) { 0xaa }, RFC2202_LARGE_KEY_AND_DATA, "e8e99d0f45237d786d6bbaa7965c7808bbff1a91"),
-            ),
-        )
+    fun testKnownVectors() {
+        assertHmacVectors { hmac(it.key, it.message, pureMerkleDamgardHashSupplier(it.algorithm)) }
     }
 }

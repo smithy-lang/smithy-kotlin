@@ -6,7 +6,7 @@ package aws.smithy.kotlin.runtime.hashing.pure
 
 /**
  * Pure-Kotlin SHA-1 (FIPS 180-4). Compresses all whole blocks of one update in a single call. The block function is
- * platform-specific ([sha1ProcessBlocks]): native and the JVM's JIT prefer different code shapes.
+ * platform-specific ([sha1ProcessBlocks]): native/wasmJs and the JVM's JIT prefer different code shapes.
  */
 internal class PureSha1 : MerkleDamgardHash(bigEndianLength = true) {
     override val digestSizeBytes: Int = 20

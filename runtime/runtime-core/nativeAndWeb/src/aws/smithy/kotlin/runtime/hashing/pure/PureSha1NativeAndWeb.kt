@@ -7,7 +7,7 @@ package aws.smithy.kotlin.runtime.hashing.pure
 internal actual val SHA1_SCHEDULE_SIZE: Int = 0
 
 /**
- * Native SHA-1 block function: all 80 rounds written out, with the schedule kept in 16 local words w0..w15 (a ring)
+ * Native and wasmJs SHA-1 block function (tuned on native; wasmJs shares it untuned): all 80 rounds written out, with the schedule kept in 16 local words w0..w15 (a ring)
  * and the state variables renamed each round instead of moved. Native otherwise stores every schedule word to memory;
  * this measured 1.61-1.78x on native but 0.72-0.79x on the JVM.
  */
