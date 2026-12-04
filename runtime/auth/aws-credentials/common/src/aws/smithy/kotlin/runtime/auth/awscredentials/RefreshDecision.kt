@@ -89,6 +89,27 @@ internal fun CacheEntry.usableAt(now: Instant): Credentials? = if (policy.static
 internal fun CacheEntry.withBackoff(now: Instant, backoff: Duration): CacheEntry = copy(nextRefreshAllowedAt = now + backoff)
 
 /**
+ * The same entry with its credentials expiring at [now]: what a rejection by a target service means for credentials
+ * that would otherwise still be valid. The returned credentials carry the new expiration, so anything above this cache
+ * that reads it, such as another cache, sees them as expired too, and [remainingLifetime] is zero, so the refresh
+ * backoff is the one for expired credentials.
+ *
+ * Applies only to dated credentials with static stability, and only moves the expiration earlier. Credentials outside
+ * that scope keep the behavior they already had: an undated value, or one whose provider does not declare static
+ * stability, would otherwise stop being usable at all. The refresh windows are clamped to [now] rather than recomputed,
+ * so they keep describing the same credentials; see [withBackoff].
+ */
+internal fun CacheEntry.withExpirationAt(now: Instant): CacheEntry {
+    if (!policy.staticStability || expiresAt == null || expiresAt <= now) return this
+    return copy(
+        credentials = credentials.copy(expiration = now),
+        expiresAt = now,
+        advisoryAt = minOf(advisoryAt, now),
+        mandatoryAt = mandatoryAt?.let { minOf(it, now) },
+    )
+}
+
+/**
  * How long the cached credentials have left at [now]: zero once they have expired, and [Duration.INFINITE] when the
  * source stated no expiration. The refresh backoff scales with it.
  */
