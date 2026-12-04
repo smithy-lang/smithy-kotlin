@@ -6,7 +6,6 @@
 package aws.smithy.kotlin.runtime.http.engine.okhttp
 
 import aws.smithy.kotlin.runtime.InternalApi
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.http.HttpCall
 import aws.smithy.kotlin.runtime.http.config.EngineFactory
 import aws.smithy.kotlin.runtime.http.engine.AlpnId
@@ -15,7 +14,6 @@ import aws.smithy.kotlin.runtime.http.engine.TlsContext
 import aws.smithy.kotlin.runtime.http.engine.callContext
 import aws.smithy.kotlin.runtime.http.engine.internal.HttpClientMetrics
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
-import aws.smithy.kotlin.runtime.io.closeIfCloseable
 import aws.smithy.kotlin.runtime.net.TlsVersion
 import aws.smithy.kotlin.runtime.operation.ExecutionContext
 import aws.smithy.kotlin.runtime.time.Instant
@@ -55,18 +53,10 @@ public class OkHttpEngine private constructor(
         override val engineConstructor: (OkHttpEngineConfig.Builder.() -> Unit) -> OkHttpEngine = ::invoke
     }
 
-    // Create a single shared connection monitoring listener if idle polling is enabled
-    @Suppress("DEPRECATION")
-    @OptIn(PlannedRemoval::class)
-    private val connectionMonitoringListener: EventListener? =
-        config.connectionIdlePollingInterval?.let {
-            ConnectionMonitoringEventListener(it)
-        }
-
     private val metrics = HttpClientMetrics(TELEMETRY_SCOPE, config.telemetryProvider)
     private val client: OkHttpClient by lazy {
         userProvidedClient?.withMetrics(metrics, config)
-            ?: config.buildClient(metrics, connectionMonitoringListener)
+            ?: config.buildClient(metrics)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -94,7 +84,6 @@ public class OkHttpEngine private constructor(
     }
 
     override fun shutdown() {
-        connectionMonitoringListener?.closeIfCloseable()
         metrics.close()
         if (userProvidedClient == null) {
             client.connectionPool.evictAll()
