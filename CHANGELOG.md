@@ -1,5 +1,68 @@
 # Changelog
 
+## [1.7.18] - 11/30/2026
+
+### Features
+* [#2194](https://github.com/aws/aws-sdk-kotlin/issues/2194) Add an opt-in `pingInterval` to the OkHttp engine config that sends HTTP/2 PINGs and closes connections that don't acknowledge them, so a silently dead connection is replaced instead of reused
+
+### Fixes
+* Reject URLs containing a query in the endpoint rules `parseURL` function, as required by the rules engine specification. A query in a client's `endpointUrl` is still passed to the endpoint provider
+* Clients no longer fail when the response event stream of an RPC protocol operation contains no messages
+* Sign request event stream messages with the signer that signs the HTTP request, and send them unsigned for operations whose effective auth has no SigV4. RPC protocols now set `:content-type` on the `initial-request` message.
+* Always send an `initial-request` message for rpcv2Cbor event streams, even when the operation input has no members besides the event stream or the caller supplies no events
+
+### Miscellaneous
+* Upgrade to Smithy [v1.75.0](https://github.com/smithy-lang/smithy/releases/tag/1.75.0)
+
+## [1.7.17] - 11/17/2026
+
+### Fixes
+* (**codegen**) Redact sensitive enum values and union variants that target sensitive shapes in generated `toString()`, and use enum wire values for JMESPath `keys()` on enum-keyed maps
+* [#1743](https://github.com/smithy-lang/smithy-kotlin/issues/1743) Restore dispatching of file IO to `Dispatchers.IO`. `readFileOrNull` and `writeFile` are no longer deprecated, and `readFileOrNull` again returns null on any IO error rather than throwing. Add suspending `Filesystem` APIs and deprecate the blocking ones
+
+## [1.7.16] - 11/10/2026
+
+## [1.7.15] - 11/09/2026
+
+## [1.7.14] - 11/04/2026
+
+### Fixes
+* Fix `IllegalStateException` when sending an MD5 `httpChecksumRequired` checksum for a request body eligible for aws-chunked streaming
+* Preserve trailing zeroes in `BigDecimal` values on Kotlin/Native
+
+### Miscellaneous
+* Upgrade to Kotlin 2.4.21
+
+## [1.7.13] - 10/22/2026
+
+## [1.7.12] - 10/21/2026
+
+### Fixes
+* Correctly generate classes for operation output structures which are reused as structure members in other operations
+* Improve event stream header validation
+
+## [1.7.11] - 09/18/2026
+
+### Features
+* (**codegen**) Generated clients now reference count telemetry providers they create, so a provider the SDK constructs is closed with the last client using it. Providers supplied by the caller are unaffected and remain the caller's to close
+* [#984](https://github.com/aws/aws-sdk-kotlin/issues/984) (**telemetry-metrics-aggregation**) Add `telemetry-metrics-aggregation`, a backend-agnostic metrics aggregation module providing `SdkTelemetryProvider`, delta aggregation for counters/histograms/gauges, a cardinality guard, and a `PeriodicMetricReader` that drives a pluggable `MetricExporter`
+
+## [1.7.10] - 09/11/2026
+
+### Fixes
+* (**http-client-engine-okhttp**) Retry network faults that occur while reading a response body on the OkHttp engine by wrapping body-read IO errors (dropped connection, truncated body, socket read timeout) as a retryable HttpException instead of letting them escape as a raw IOException the retry policy treats as non-retryable
+* (**runtime-core**) Allow the new retry behavior flag on the standard retry token bucket to be set by callers so it can be enabled from configuration sources other than the `SMITHY_NEW_RETRIES_2026` setting
+
+## [1.7.9] - 09/01/2026
+
+### Features
+* (**serde**) Optimize CBOR, JSON, and form-url serialization by caching each field's pre-encoded name (and each query literal's pre-encoded key/value pair) on its descriptor instead of re-encoding on every field write
+* Optimize JSON and CBOR deserialization by resolving struct field names through a cached O(1) field index with an in-order cursor instead of a linear scan over the field list
+* Optimize serde performance by hoisting generated object/field descriptors to file-level scope so they are constructed once instead of on every serialize/deserialize invocation
+
+### Miscellaneous
+* (**serde-cbor**) Reduce allocations in CBOR serialization and deserialization by encoding/decoding values through free functions instead of intermediate wrapper objects, and skipping fields, indefinite-length strings, and decimal fractions without materializing wrapper values
+
 ## [1.7.8] - 08/18/2026
 
 ### Features
