@@ -5,16 +5,15 @@
 package aws.smithy.kotlin.dokka
 
 import org.jsoup.Jsoup
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.TestInstance
 import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class DokkaSmithyTest {
     @Test
     fun testLoadScripts() {
-        val testFile = File("build/dokka/html/index.html")
+        val testFile = File(outputDir("html"), "index.html")
 
         assertTrue(
             testFile.exists(),
@@ -36,4 +35,25 @@ class DokkaSmithyTest {
             )
         }
     }
+
+    @Test
+    fun testMarkdownPublication() {
+        val testFile = File(outputDir("markdown"), "dokka-smithy/aws.smithy.kotlin.dokka/-smithy-dokka-plugin/index.md")
+
+        assertTrue(
+            testFile.exists(),
+            "Test file does not exist: ${testFile.absolutePath}",
+        )
+
+        assertTrue(
+            testFile.readLines().any { it == "# SmithyDokkaPlugin" },
+            "Expected heading for SmithyDokkaPlugin not found",
+        )
+    }
+}
+
+private fun outputDir(format: String): File {
+    val path = System.getProperty("dokka.$format.outputDir")
+    assertNotNull(path, "System property dokka.$format.outputDir is not set")
+    return File(path)
 }
