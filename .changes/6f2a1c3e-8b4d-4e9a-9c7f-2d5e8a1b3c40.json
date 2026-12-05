@@ -1,0 +1,5 @@
+{
+    "id": "6f2a1c3e-8b4d-4e9a-9c7f-2d5e8a1b3c40",
+    "type": "bugfix",
+    "description": "The OkHttp, OkHttp4, and CRT engines now fail requests with a `ClientException` when the selected proxy URL uses a scheme other than `http` (for example `https://` from a custom `ProxySelector` or the `HTTPS_PROXY` environment variable), instead of connecting to the proxy without TLS. Configurations that previously used such a URL must switch to an `http://` proxy URL. Requests to HTTPS endpoints through an `http://` proxy are unaffected and remain encrypted"
+}
