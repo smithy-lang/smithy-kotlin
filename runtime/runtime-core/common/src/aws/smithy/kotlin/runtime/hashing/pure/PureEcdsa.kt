@@ -2,10 +2,36 @@
  * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
  * SPDX-License-Identifier: Apache-2.0
  */
+/*
+ * invertModN and its helpers (toSigned30, fromSigned30, divsteps30, updateDe30, updateFg30, normalize30, propagate30)
+ * are a Kotlin port, altered from the original, of secp256k1_modinv32 in libsecp256k1's src/modinv32_impl.h at commit
+ * ef7ff03407fa79e7eab1b6771b77f72828e63636 (https://github.com/bitcoin-core/secp256k1). libsecp256k1 is distributed
+ * under the MIT license:
+ *
+ * Copyright (c) 2020 Peter Dettman
+ * Copyright (c) 2013 Pieter Wuille
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
 package aws.smithy.kotlin.runtime.hashing.pure
 
 import aws.smithy.kotlin.runtime.InternalApi
-import kotlinx.atomicfu.atomic
 
 /**
  * Pure-Kotlin ECDSA on secp256r1 (P-256) with SHA-256, returning an ASN.1 DER signature. Nonces are derived
@@ -91,17 +117,14 @@ private const val MASK = 0xffffffffL
 private fun Int.u(): Long = toLong() and MASK
 
 /**
- * Always 0, but read atomically so compilers can't prove it. XOR-ing a secret mask with it hides that the mask is 0 or
- * -1, which stops LLVM from turning masked arithmetic back into branches (it did so in [normalize30]). libsecp256k1
- * uses `volatile` the same way; a Kotlin `@Volatile` var was constant-folded away on Kotlin/Native.
- *
- * This relies on atomicfu's native IR transformation staying off (`kotlinx.atomicfu.enableNativeIrTransformation=false`
- * in gradle.properties), which keeps `atomic(0)` a real atomic object on Kotlin/Native. With the transformation on, it
- * would become a `@Volatile` field, the form that was folded away. Rerun the native dudect tests if that changes.
+ * Always returns 0, in a way the compiler and optimizer can't prove. XOR-ing a secret mask with it hides that the mask
+ * is 0 or -1, which stops optimizers from turning masked arithmetic back into branches (LLVM did so in [normalize30]).
+ * libsecp256k1 uses `volatile` the same way; a Kotlin `@Volatile` var was constant-folded away on Kotlin/Native. Each
+ * platform's actual says what keeps the value hidden there.
  */
-private val opaqueZero = atomic(0)
+internal expect fun opaqueZero(): Int
 
-private fun Int.opaque(): Int = this xor opaqueZero.value
+private fun Int.opaque(): Int = this xor opaqueZero()
 
 /** [opaque] with a value of [opaqueZero] already read by the caller, for hot loops */
 private fun Int.opaque(zero: Int): Int = this xor zero
@@ -479,7 +502,7 @@ private fun divsteps30(zetaIn: Int, f0: Int, g0: Int, t: IntArray): Int {
     var r = 1
     var f = f0
     var g = g0
-    val zero = opaqueZero.value
+    val zero = opaqueZero()
     repeat(30) {
         var mask1 = (zeta shr 31).opaque(zero) // zeta < 0
         val mask2 = (-(g and 1)).opaque(zero) // g odd
@@ -699,7 +722,7 @@ internal fun baseMultiplyAffineX(k: IntArray): IntArray {
     val accZ = IntArray(LIMBS) // (0 : 1 : 0) is the point at infinity
     val qx = IntArray(LIMBS)
     val qy = IntArray(LIMBS)
-    val zero = opaqueZero.value
+    val zero = opaqueZero()
 
     for (position in 0 until 64) {
         val w = (k[position ushr 3] ushr ((position and 7) * 4)) and 0xf

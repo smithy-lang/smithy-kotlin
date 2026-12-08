@@ -49,8 +49,8 @@ class PureEcdsaVectorsTest {
 
     @Test
     fun testMessageHashAtLeastN() {
-        // SHA-256(7f893a8700000000) = ffffffff683541c1... >= n, so h must be reduced mod n. Expected value from an
-        // independent Python RFC 6979 signer.
+        // SHA-256(7f893a8700000000) = ffffffff683541c1... >= n, so h must be reduced mod n. Expected value from
+        // ecdsa_test_vectors.py, an independent Python RFC 6979 signer.
         val key = byteArrayOf(0x12) + ByteArray(30) + byteArrayOf(0x01)
         assertEquals(
             "3045022006a46584dc9acf1a7574f0a79e902f16cca94b9b0345c55e7bdb41888b216ed9022100ae4783a260ee81ddabd2acbd9de86432a5ce2404eec2d34f583934e96ea47d85",
@@ -61,7 +61,7 @@ class PureEcdsaVectorsTest {
     @Test
     fun testRfc6979NonceSequence() {
         // RFC 6979 A.2.5 key and message "sample". The first nonce is the one published there; the next two (from an
-        // independent Python implementation) exercise the K/V update used after a rejected candidate.
+        // ecdsa_test_vectors.py) exercise the K/V update used after a rejected candidate.
         val x = "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721".hexToByteArray()
         val h = PureSha256().apply { update("sample".encodeToByteArray()) }.digest()
         val nonces = Rfc6979Nonces(x, h)
@@ -77,7 +77,7 @@ class PureEcdsaVectorsTest {
     @Test
     fun testRetriesWhenSIsZero() {
         // h = -r1 * d mod n makes nonce k1 give s = 0, so the signer must move on to k2. h and the expected signature
-        // come from an independent Python signer. (r = 0 can't be forced: it needs a k whose k * G has x = 0 mod n.)
+        // come from ecdsa_test_vectors.py. (r = 0 can't be forced: it needs a k whose k * G has x = 0 mod n.)
         val d = limbsOf("519b423d715f8b581f4fa8ee59f4771a5b44c8130b4e3eacca54a56dda72b464")
         val k1 = limbsOf("94a1bbb14b906a61a280f245f9e93c7f3b4a6247824f5d33b9670787642a68de")
         val k2 = limbsOf("6d3e71882c3b83b156bb14e0ab184aa9fb728068d3ae9fac421187ae0b2f34c6")

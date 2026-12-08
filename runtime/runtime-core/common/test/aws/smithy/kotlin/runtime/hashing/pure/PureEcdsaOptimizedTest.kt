@@ -14,8 +14,8 @@ import kotlin.test.assertTrue
 private fun pattern(size: Int) = ByteArray(size) { (it * 31 + 7).toByte() }
 
 /**
- * Deterministic (RFC 6979) P-256/SHA-256 signatures of [pattern] messages, computed with an independent Python big-int
- * implementation (checked against RFC 6979 A.2.5) and each verified with Python `cryptography`.
+ * Deterministic (RFC 6979) P-256/SHA-256 signatures of [pattern] messages, computed by the independent Python
+ * implementation in ecdsa_test_vectors.py (run it to recheck them) and each verified with Python `cryptography`.
  */
 private val signatureVectors = listOf(
     Triple("0000000000000000000000000000000000000000000000000000000000000001", 0, "304502200e69cb117664cedd6734e80151eabd388de266533e163fbe8ea463065c0fd71a022100c284e67e0baf2cf8e07896a5c5f222cad11e35c997c18c59d79bdbad6881783c"),
