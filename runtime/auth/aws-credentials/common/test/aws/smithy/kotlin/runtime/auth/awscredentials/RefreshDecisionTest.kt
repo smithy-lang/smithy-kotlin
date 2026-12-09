@@ -101,9 +101,24 @@ class RefreshDecisionTest {
         assertNull(cachingOnly.usableAt(expiry))
         assertNull(cachingOnly.usableAt(expiry + 1.seconds))
 
-        // undated: always usable, there is no expiry to be past
+        // undated, with static stability: always usable, there is no expiry to be past
+        val undatedStable = entry(expiresAt = null, mandatoryAt = null, policy = RefreshPolicy.FullLifecycle)
+        assertNotNull(undatedStable.usableAt(epoch + 100.hours))
+
+        // undated, without static stability: usable until the re-read point, as before this cache
         val undated = entry(expiresAt = null, mandatoryAt = null, policy = RefreshPolicy.CachingOnly)
-        assertNotNull(undated.usableAt(epoch + 100.hours))
+        assertNotNull(undated.usableAt(undated.advisoryAt - 1.seconds))
+        assertNull(undated.usableAt(undated.advisoryAt))
+    }
+
+    @Test
+    fun testUndatedUrgency() {
+        val stable = entry(expiresAt = null, mandatoryAt = null, policy = RefreshPolicy.FullLifecycle)
+        assertEquals(RefreshUrgency.Advisory, stable.urgency(stable.advisoryAt + 100.hours), "static stability: never mandatory")
+
+        val cachingOnly = entry(expiresAt = null, mandatoryAt = null, policy = RefreshPolicy.CachingOnly)
+        assertEquals(RefreshUrgency.None, cachingOnly.urgency(cachingOnly.advisoryAt - 1.seconds))
+        assertEquals(RefreshUrgency.Mandatory, cachingOnly.urgency(cachingOnly.advisoryAt), "the re-read point is a deadline")
     }
 
     @Test

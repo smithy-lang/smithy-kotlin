@@ -51,7 +51,9 @@ internal enum class RefreshUrgency {
 internal fun CacheEntry?.urgency(now: Instant, invalidated: Boolean = false): RefreshUrgency = when {
     this == null || invalidated -> RefreshUrgency.Mandatory
     now < advisoryAt -> RefreshUrgency.None
-    mandatoryAt == null || now < mandatoryAt -> RefreshUrgency.Advisory // undated: never mandatory
+    // Undated, with static stability: never mandatory. Without it, the re-read point is a deadline: see [usableAt].
+    mandatoryAt == null -> if (policy.staticStability) RefreshUrgency.Advisory else RefreshUrgency.Mandatory
+    now < mandatoryAt -> RefreshUrgency.Advisory
     else -> RefreshUrgency.Mandatory
 }
 
@@ -71,12 +73,18 @@ internal fun CacheEntry.mayAttemptRefresh(now: Instant): Boolean = usableAt(now)
  *
  * Static stability is exactly this predicate: a provider in scope keeps signing with what it has even past expiry,
  * while everything else may use the cached value only while it is genuinely still valid. A value whose source
- * stated no expiration is always usable, because there is no expiry for it to be past.
+ * stated no expiration has no expiry to be past: with static stability it is always usable, and without it, it is
+ * usable until its re-read point ([CacheEntry.advisoryAt]). That keeps the behavior those providers had before this
+ * cache: re-read on a schedule, and a failed re-read raised rather than served.
  *
  * Deliberately takes only [now]. An invalidated entry is still usable: invalidation raises urgency, it does not
  * discard the credentials and it does not bypass the refresh backoff. Adding the rejected key here would do both.
  */
-internal fun CacheEntry.usableAt(now: Instant): Credentials? = if (policy.staticStability || expiresAt == null || now < expiresAt) credentials else null
+internal fun CacheEntry.usableAt(now: Instant): Credentials? = when {
+    policy.staticStability -> credentials
+    expiresAt != null -> credentials.takeIf { now < expiresAt }
+    else -> credentials.takeIf { now < advisoryAt }
+}
 
 /**
  * The same entry with a refresh backoff installed.
