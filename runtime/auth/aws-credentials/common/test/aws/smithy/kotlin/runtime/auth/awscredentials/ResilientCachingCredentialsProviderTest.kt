@@ -902,6 +902,34 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
+    fun testCallersKeepUsingTheCachedCredentialsWhileARefreshRunsAfterARejection() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val gate = CompletableDeferred<Unit>()
+        val source = TestCredentialsProvider(
+            listOf(Result.success(first), Result.success(testCredentials("AKID2", epoch + 4.hours, stable))),
+            onResolve = { call -> if (call == 1) gate.await() },
+        )
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        clock.advance(1.hours + 30.minutes) // advisory
+
+        coroutineScope {
+            val refresh = async { provider.resolve() }
+            yield()
+            provider.invalidate(first) // the refresh holds the lock
+            val other = async { provider.resolve() }
+            yield()
+            assertTrue(other.isCompleted, "a caller that can be served doesn't wait for the in-flight refresh")
+            assertEquals("AKID1", other.await().accessKeyId)
+            gate.complete(Unit)
+            assertEquals("AKID2", refresh.await().accessKeyId)
+        }
+        assertEquals("AKID2", provider.resolve().accessKeyId)
+    }
+
+    @Test
     fun testInvalidationDuringAnInFlightRefreshIsNotDropped() = runTest {
         val clock = ManualClock(epoch)
         val first = testCredentials("AKID1", epoch + 2.hours, stable)
