@@ -12,6 +12,10 @@ import aws.smithy.kotlin.runtime.PlannedRemoval
  * true (Node.js wins). Other runtimes that report themselves as Node.js (`process.release.name === 'node'`, such as
  * Bun and Deno) are treated as Node.js; in any other JavaScript host both are false and it is treated like a browser
  * (no environment).
+ *
+ * * Environment: on Node.js, environment variables are read from `process.env` (its own string-valued keys only).
+ *   Browsers have no environment, so [getenv] returns null and [getAllEnvVars] is empty.
+ * * System properties: not available on Wasm; [getProperty] returns null and [getAllProperties] is empty.
  */
 internal actual object SystemDefaultProvider : PlatformProvider {
     actual override val isJvm: Boolean = false
@@ -26,13 +30,21 @@ internal actual object SystemDefaultProvider : PlatformProvider {
 
     actual override fun osInfo(): OperatingSystem = TODO("Not yet implemented on wasmJs: environment")
 
-    actual override fun getenv(key: String): String? = TODO("Not yet implemented on wasmJs: environment")
+    actual override fun getenv(key: String): String? = if (isNode) nodeGetenv(key) else null
 
-    actual override fun getAllEnvVars(): Map<String, String> = TODO("Not yet implemented on wasmJs: environment")
+    actual override fun getAllEnvVars(): Map<String, String> {
+        if (!isNode) return emptyMap()
+        val entries = nodeEnvEntries()
+        return buildMap {
+            for (i in 0 until entries.length step 2) {
+                put(entries[i].toString(), entries[i + 1].toString())
+            }
+        }
+    }
 
-    actual override fun getAllProperties(): Map<String, String> = TODO("Not yet implemented on wasmJs: environment")
+    actual override fun getAllProperties(): Map<String, String> = emptyMap()
 
-    actual override fun getProperty(key: String): String? = TODO("Not yet implemented on wasmJs: environment")
+    actual override fun getProperty(key: String): String? = null
 
     @OptIn(PlannedRemoval::class)
     @Deprecated("Use pathExists() instead", replaceWith = ReplaceWith("pathExists(path)"))
@@ -68,3 +80,16 @@ private fun isBrowserJs(): Boolean = js(
 )
 
 private fun nodePlatform(): String = js("process.platform")
+
+// only own, string-valued keys: inherited names such as `constructor` or `__proto__` are not environment variables, and
+// a replaced `process.env` can hold values of other types
+@Suppress("UNUSED_PARAMETER")
+private fun nodeGetenv(key: String): String? = js(
+    "Object.prototype.hasOwnProperty.call(process.env, key) && typeof process.env[key] === 'string' ? " +
+        "process.env[key] : null",
+)
+
+// the own, string-valued entries of process.env, flattened as [key0, value0, key1, value1, ...]
+private fun nodeEnvEntries(): JsArray<JsString> = js(
+    "Object.entries(process.env).filter(([, v]) => typeof v === 'string').flat()",
+)

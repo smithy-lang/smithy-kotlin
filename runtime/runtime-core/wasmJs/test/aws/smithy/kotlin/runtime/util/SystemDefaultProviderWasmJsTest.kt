@@ -22,4 +22,25 @@ class SystemDefaultProviderWasmJsTest {
         // the test tasks run either on Node.js or in a browser, never in another JavaScript host
         assertTrue(provider.isNode || provider.isBrowser, "expected Node.js or a browser")
     }
+
+    @Test
+    fun testEnvironment() {
+        if (provider.isNode) {
+            val all = provider.getAllEnvVars()
+            assertTrue(all.isNotEmpty())
+            // compared without printing the values, which can be secrets (such as AWS credentials) in CI
+            all.entries.take(5).forEach { (k, v) -> assertTrue(provider.getenv(k) == v, "getenv($k) differs from getAllEnvVars()") }
+        } else {
+            assertTrue(provider.getAllEnvVars().isEmpty())
+        }
+        assertNull(provider.getenv("SMITHY_KOTLIN_WASM_DOES_NOT_EXIST"))
+        // inherited object members are not environment variables
+        val allEnv = provider.getAllEnvVars()
+        listOf("constructor", "__proto__", "toString", "hasOwnProperty").forEach {
+            assertNull(provider.getenv(it), "getenv($it)")
+            assertFalse(allEnv.containsKey(it), "getAllEnvVars() contains $it")
+        }
+        assertNull(provider.getProperty("java.version"))
+        assertTrue(provider.getAllProperties().isEmpty())
+    }
 }
