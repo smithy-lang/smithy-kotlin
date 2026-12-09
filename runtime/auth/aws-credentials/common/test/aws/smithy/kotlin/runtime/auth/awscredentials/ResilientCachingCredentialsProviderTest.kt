@@ -1256,6 +1256,21 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
+    fun testThePublicResilientlyCachedCachesAndClosesTheSource() = runTest {
+        // Undated credentials without static stability, as from a credential process or a custom provider.
+        val source = TestCredentialsProvider(listOf(Result.success(testCredentials("AKID1"))))
+        val provider: CloseableCredentialsProvider = source.resilientlyCached()
+
+        assertTrue(provider is RefreshAwareCredentialsProvider, "recognized as caching, so it isn't wrapped again")
+        assertEquals("AKID1", provider.resolve().accessKeyId)
+        assertEquals("AKID1", provider.resolve().accessKeyId)
+        assertEquals(1, source.callCount, "cached")
+
+        provider.close()
+        assertEquals(1, source.closeCount)
+    }
+
+    @Test
     fun testCloseIsIdempotentAndSilencesInvalidation() = runTest {
         val clock = ManualClock(epoch)
         val first = testCredentials("AKID1", epoch + 2.hours, stable)

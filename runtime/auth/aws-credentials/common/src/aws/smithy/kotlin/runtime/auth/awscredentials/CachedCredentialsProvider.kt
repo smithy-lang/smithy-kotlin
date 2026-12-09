@@ -26,11 +26,12 @@ private const val DEFAULT_CREDENTIALS_REFRESH_BUFFER_SECONDS = 10
 public const val DEFAULT_CREDENTIALS_REFRESH_SECONDS: Int = 60 * 15
 
 /**
- * **⚠️Important**: This provider is now _deprecated_ and should no longer be necessary. Credentials providers cache
- * and refresh their own credentials, and do so with behavior this provider does not implement: a refresh ahead of
- * expiration, continued use of the cached credentials for a bounded window when a refresh fails, a rate limit on
- * refresh attempts after a failure, and immediate propagation of a non-recoverable error. Remove the wrapper and use
- * the provider directly.
+ * **⚠️Important**: This provider is now _deprecated_. The AWS SDK for Kotlin credentials providers, except
+ * `ProcessCredentialsProvider`, cache and refresh their own credentials, with behavior this provider does not
+ * implement: a refresh ahead of expiration, continued use of the cached credentials for a bounded window when a refresh
+ * fails, a rate limit on refresh attempts after a failure, and immediate propagation of a non-recoverable error. Remove
+ * the wrapper and use them directly. To cache a provider that doesn't cache on its own, such as
+ * `ProcessCredentialsProvider` or a custom provider, use [resilientlyCached] instead.
  *
  * Creates a provider that functions as a caching decorator of another provider.
  *
@@ -52,8 +53,9 @@ public const val DEFAULT_CREDENTIALS_REFRESH_SECONDS: Int = 60 * 15
  * @return the newly-constructed credentials provider
  */
 @Deprecated(
-    "Credentials providers cache and refresh their own credentials, so wrapping one in this provider is no longer " +
-        "necessary. Remove the wrapper and use the provider directly.",
+    "The AWS SDK for Kotlin credentials providers, except ProcessCredentialsProvider, now cache and refresh their " +
+        "own credentials: remove the wrapper and use them directly. To cache a provider that doesn't, such as " +
+        "ProcessCredentialsProvider or a custom provider, use CredentialsProvider.resilientlyCached() instead.",
 )
 @PlannedRemoval(major = 1, minor = 9)
 @Suppress("DEPRECATION")
@@ -106,11 +108,12 @@ public class CachedCredentialsProvider(
 }
 
 /**
- * **⚠️Important**: This function is now _deprecated_ and should no longer be necessary. Credentials providers cache
- * and refresh their own credentials, and do so with behavior this function does not add: a refresh ahead of
- * expiration, continued use of the cached credentials for a bounded window when a refresh fails, a rate limit on
- * refresh attempts after a failure, and immediate propagation of a non-recoverable error. Remove the call and use the
- * provider directly.
+ * **⚠️Important**: This function is now _deprecated_. The AWS SDK for Kotlin credentials providers, except
+ * `ProcessCredentialsProvider`, cache and refresh their own credentials, with behavior this function does not add: a
+ * refresh ahead of expiration, continued use of the cached credentials for a bounded window when a refresh fails, a
+ * rate limit on refresh attempts after a failure, and immediate propagation of a non-recoverable error. Remove the call
+ * and use them directly. To cache a provider that doesn't cache on its own, such as `ProcessCredentialsProvider` or a
+ * custom provider, use [resilientlyCached] instead.
  *
  * A utility function which wraps a [CredentialsProvider] in a [CachedCredentialsProvider].
  *
@@ -123,8 +126,10 @@ public class CachedCredentialsProvider(
  * @return the newly-constructed credentials provider
  */
 @Deprecated(
-    "Credentials providers cache and refresh their own credentials, so calling this is no longer necessary. Remove " +
-        "the call and use the provider directly.",
+    "The AWS SDK for Kotlin credentials providers, except ProcessCredentialsProvider, now cache and refresh their " +
+        "own credentials: remove the call and use them directly. To cache a provider that doesn't, such as " +
+        "ProcessCredentialsProvider or a custom provider, use resilientlyCached() instead.",
+    ReplaceWith("this.resilientlyCached()", "aws.smithy.kotlin.runtime.auth.awscredentials.resilientlyCached"),
 )
 @PlannedRemoval(major = 1, minor = 9)
 @Suppress("DEPRECATION")
