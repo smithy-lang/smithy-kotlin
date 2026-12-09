@@ -356,6 +356,9 @@ internal object SolinasP256Field {
     /**
      * Inverse a^(p-2) via a fixed addition chain (255 squarings + 12 multiplications); maps 0 to 0.
      * p - 2 = ffffffff 00000001 00000000 00000000 00000000 ffffffff ffffffff fffffffd
+     *
+     * The chain is Brian Smith's (https://briansmith.org/ecc-inversion-addition-chains-01#p256_field_inversion), as
+     * used in BoringSSL's `fiat_p256_inv_square`, which computes a^(p-3); the last step here ends at p - 2 instead.
      */
     fun invert(a: IntArray): IntArray {
         val x1 = a

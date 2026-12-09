@@ -14,8 +14,9 @@ import kotlin.test.assertNull
 private class NistVector(val message: String, val d: String, val k: String, val r: String, val s: String)
 
 /**
- * NIST CAVP FIPS 186-3 SigGen vectors for [P-256,SHA-256], from pyca/cryptography's copy
- * (vectors/cryptography_vectors/asymmetric/ECDSA/FIPS_186-3/SigGen.txt). These fix the nonce, so they test the signing
+ * NIST CAVP FIPS 186-3 SigGen vectors for [P-256,SHA-256]. The data is NIST's, a US government work; it was read from
+ * pyca/cryptography's copy of the file (vectors/cryptography_vectors/asymmetric/ECDSA/FIPS_186-3/SigGen.txt), which
+ * reproduces it unchanged. These fix the nonce, so they test the signing
  * arithmetic independently of RFC 6979. Wycheproof's ECDSA sets are verification tests and don't apply to a signer.
  */
 private val nistSigGenVectors = listOf(
