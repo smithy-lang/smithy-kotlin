@@ -115,10 +115,12 @@ public class ResilientCachingCredentialsProvider(
         // Read before the entry: if a refresh completes in between, a caller that goes on to wait shares its result.
         val refreshesSeen = completedRefreshes.value
         val entry = state.value ?: return refreshBlocking(attributes, refreshesSeen)
-        // A rejection naming the credentials we hold forces every caller onto the mandatory path until a refresh
-        // replaces them, so none of them is handed the rejected credentials while that refresh is in flight. The path
-        // is still subject to the refresh backoff.
-        val invalidated = invalidation.isRejected(entry.credentials)
+        // Rejected credentials that a rejection expires are routed by their expiration: invalidate() expires them when
+        // it can take the lock, and a refresh that holds the lock and fails expires them then. Until then, callers that
+        // can be served keep using them, as while any refresh is in flight. Rejected credentials whose expiration can't
+        // be moved (undated, or without static stability) force the mandatory path instead. Either way, the path is
+        // still subject to the refresh backoff.
+        val invalidated = invalidation.isRejected(entry.credentials) && !entry.expiresOnRejection
         val now = clock.now()
 
         return when (entry.urgency(now, invalidated)) {

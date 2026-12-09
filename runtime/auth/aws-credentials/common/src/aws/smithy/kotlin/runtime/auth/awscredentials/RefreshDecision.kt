@@ -100,7 +100,7 @@ internal fun CacheEntry.withBackoff(now: Instant, backoff: Duration): CacheEntry
  * so they keep describing the same credentials; see [withBackoff].
  */
 internal fun CacheEntry.withExpirationAt(now: Instant): CacheEntry {
-    if (!policy.staticStability || expiresAt == null || expiresAt <= now) return this
+    if (!expiresOnRejection || expiresAt!! <= now) return this
     return copy(
         credentials = credentials.copy(expiration = now),
         expiresAt = now,
@@ -108,6 +108,9 @@ internal fun CacheEntry.withExpirationAt(now: Instant): CacheEntry {
         mandatoryAt = mandatoryAt?.let { minOf(it, now) },
     )
 }
+
+/** Whether a rejection expires these credentials ([withExpirationAt]): they're dated, with static stability. */
+internal val CacheEntry.expiresOnRejection: Boolean get() = policy.staticStability && expiresAt != null
 
 /**
  * How long the cached credentials have left at [now]: zero once they have expired, and [Duration.INFINITE] when the
