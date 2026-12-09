@@ -10,6 +10,7 @@ import aws.smithy.kotlin.runtime.collections.Attributes
 import aws.smithy.kotlin.runtime.io.Closeable
 import aws.smithy.kotlin.runtime.telemetry.logging.logger
 import aws.smithy.kotlin.runtime.telemetry.trace.withSpan
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 
 // TODO - support caching the provider that actually resolved credentials such that future calls don't involve going through the full chain
@@ -54,6 +55,8 @@ public abstract class IdentityProviderChain<P : IdentityProvider, I : Identity>(
         providers.forEach { provider ->
             try {
                 provider.invalidate(rejectedIdentity)
+            } catch (ex: CancellationException) {
+                throw ex
             } catch (ex: Exception) {
                 // one provider failing to invalidate must not prevent the others from being told
                 logger.debug(ex) { "failed to invalidate identity on $provider" }
