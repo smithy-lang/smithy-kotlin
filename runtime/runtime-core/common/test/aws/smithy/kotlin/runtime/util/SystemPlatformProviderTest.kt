@@ -88,6 +88,11 @@ class SystemPlatformProviderTest {
     @Test
     fun testOsInfo() = runTest {
         val osInfo = PlatformProvider.System.osInfo()
+        if (isBrowser) {
+            // a browser does not expose the operating system
+            assertEquals(OperatingSystem(OsFamily.Unknown, null), osInfo)
+            return@runTest
+        }
         assertNotEquals(OsFamily.Unknown, osInfo.family)
     }
 
