@@ -141,9 +141,10 @@ class ResilientCachingCredentialsProviderTest {
         val clock = ManualClock(epoch)
         val source = TestCredentialsProvider(
             listOf(
-                Result.success(testCredentials("AKID1")),
+                // With static stability: a failed refresh of undated credentials keeps them, with the backoff.
+                Result.success(testCredentials("AKID1", null, stable)),
                 Result.failure(ClientException("network down")),
-                Result.success(testCredentials("AKID2")),
+                Result.success(testCredentials("AKID2", null, stable)),
             ),
         )
         val provider = cache(source, clock)
@@ -983,6 +984,31 @@ class ResilientCachingCredentialsProviderTest {
 
         clock.advance(5.minutes)
         assertEquals("AKID3", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testUndatedCredentialsWithoutStaticStabilityAreReReadAndAFailureIsRaised() = runTest {
+        val clock = ManualClock(epoch)
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(testCredentials("AKID1", null, null)), // for example a credential process
+                Result.failure(ClientException("process failed")),
+                Result.failure(ClientException("process failed again")),
+                Result.success(testCredentials("AKID2", null, null)),
+            ),
+        )
+        val provider = cache(source, clock, defaultLifetime = 15.minutes)
+
+        assertEquals("AKID1", provider.resolve().accessKeyId)
+        clock.advance(14.minutes)
+        assertEquals("AKID1", provider.resolve().accessKeyId, "served until the re-read point")
+        assertEquals(1, source.callCount)
+
+        clock.advance(1.minutes)
+        assertFailsWith<ClientException>("a failed re-read is raised, as before this cache") { provider.resolve() }
+        assertFailsWith<ClientException>("and the next resolution tries again, with no backoff") { provider.resolve() }
+        assertEquals("AKID2", provider.resolve().accessKeyId)
+        assertEquals(4, source.callCount)
     }
 
     @Test
