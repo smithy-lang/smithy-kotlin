@@ -121,12 +121,14 @@ public class ChecksumMismatchException(message: String?) : ClientException(messa
  * An [SdkSource] which validates the underlying [hashingSource]'s checksum against an [expectedChecksum].
  */
 private class ChecksumValidatingSource(
-    private val expectedChecksum: String,
+    expectedChecksum: String,
     private val hashingSource: HashingSource,
 ) : SdkSource by hashingSource {
+    private val validator = MemoizingChecksumValidator(expectedChecksum)
+
     override fun read(sink: SdkBuffer, limit: Long): Long = hashingSource.read(sink, limit).also {
         if (it == -1L) {
-            validateAndThrow(expectedChecksum, hashingSource.digest().encodeBase64String())
+            validator.validate { hashingSource.digest().encodeBase64String() }
         }
     }
 }
@@ -135,13 +137,37 @@ private class ChecksumValidatingSource(
  * An [SdkByteReadChannel] which validates the underlying [hashingChan]'s checksum against an [expectedChecksum].
  */
 private class ChecksumValidatingByteReadChannel(
-    private val expectedChecksum: String,
+    expectedChecksum: String,
     private val hashingChan: HashingByteReadChannel,
 ) : SdkByteReadChannel by hashingChan {
+    private val validator = MemoizingChecksumValidator(expectedChecksum)
+
     override suspend fun read(sink: SdkBuffer, limit: Long): Long = hashingChan.read(sink, limit).also {
         if (it == -1L) {
-            validateAndThrow(expectedChecksum, hashingChan.digest().encodeBase64String())
+            validator.validate { hashingChan.digest().encodeBase64String() }
         }
+    }
+}
+
+/**
+ * Validates a checksum against [expectedChecksum] on the first call to [validate] and replays that outcome on every
+ * later call. Computing a digest resets the hash, so a second computation would only see an empty input.
+ */
+private class MemoizingChecksumValidator(private val expectedChecksum: String) {
+    private var validated = false
+    private var mismatch: ChecksumMismatchException? = null
+
+    fun validate(computeActualChecksum: () -> String) {
+        mismatch?.let { throw it }
+        if (validated) return
+
+        try {
+            validateAndThrow(expectedChecksum, computeActualChecksum())
+        } catch (e: ChecksumMismatchException) {
+            mismatch = e
+            throw e
+        }
+        validated = true
     }
 }
 

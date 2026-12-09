@@ -166,6 +166,7 @@ public fun OkHttpEngineConfig.buildClient(
 
         dns(OkHttpDns(config.hostResolver))
 
+        addInterceptor(UnsupportedProxySchemeInterceptor)
         addInterceptor(MetricsInterceptor)
     }.build()
 }
@@ -179,6 +180,7 @@ private fun OkHttpClient.withMetrics(metrics: HttpClientMetrics, config: OkHttpE
             ),
         )
     }
+    addInterceptor(UnsupportedProxySchemeInterceptor)
     addInterceptor(MetricsInterceptor)
 }.build()
 
