@@ -57,3 +57,13 @@ host's own target also gets a task that runs only the timing tests in it:
 
 The `Timing leak tests` GitHub workflow (`.github/workflows/dudect.yml`) runs the JVM, linuxX64 and macosArm64 timing
 tests weekly and on changes to the pure hashing code. Keep it out of the required PR checks: shared runners are noisy.
+No CI job runs them on wasmJs. To check wasmJs by hand, build the binaryen-optimized test executable and call its
+`startUnitTests` export under Node:
+
+```sh
+./gradlew -Paws.kotlin.native=false -Paws.kotlin.wasm=true \
+    :runtime:runtime-core:compileTestProductionExecutableKotlinWasmJsOptimize
+```
+
+The output is in `runtime/runtime-core/build/compileSync/wasmJs/test/testProductionExecutable/optimized/`. It needs
+`@js-joda/core` from npm, and it runs every runtime-core test, not only the timing tests.
