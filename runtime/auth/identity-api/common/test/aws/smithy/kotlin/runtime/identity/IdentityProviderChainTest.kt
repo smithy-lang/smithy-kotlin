@@ -10,6 +10,7 @@ import aws.smithy.kotlin.runtime.collections.emptyAttributes
 import aws.smithy.kotlin.runtime.time.Instant
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -85,6 +86,18 @@ class IdentityProviderChainTest {
 
         assertEquals(listOf<Identity>(rejected), first.invalidated)
         assertEquals(listOf<Identity>(rejected), second.invalidated)
+    }
+
+    @Test
+    fun testCancellationDuringInvalidateIsNotSwallowed() = runTest {
+        val cancelled = object : IdentityProvider {
+            override suspend fun resolve(attributes: Attributes): TestIdentity = TestIdentity("cancelled")
+            override suspend fun invalidate(rejectedIdentity: Identity) = throw CancellationException("the caller was cancelled")
+        }
+        val after = RecordingProvider()
+
+        assertFailsWith<CancellationException> { TestChain(cancelled, after).invalidate(TestIdentity("rejected")) }
+        assertEquals(emptyList(), after.invalidated, "a cancelled invalidation stops")
     }
 
     @Test
