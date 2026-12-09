@@ -10,6 +10,7 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemTemporaryDirectory
 import platform.posix.*
 import kotlin.test.*
+import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalForeignApi::class)
 class WritePermissionsNativeTest {
