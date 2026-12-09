@@ -7,7 +7,8 @@ name: Timing leak tests
 # Shared runners are noisy, and a test only fails if a rerun also exceeds the threshold, but an occasional false alarm
 # is still possible: keep this workflow out of the required PR checks and treat a red run as a prompt to rerun and look.
 #
-# Not covered: mingwX64, linuxArm64 and Apple targets other than macosArm64, which no CI job here builds natively.
+# Not covered: mingwX64, linuxArm64 and Apple targets other than macosArm64, which no CI job here builds natively, and
+# wasmJs, whose test executable can't run here yet (crt-util has no wasmJs artifact).
 on:
   schedule:
     - cron: '0 7 * * 1'
