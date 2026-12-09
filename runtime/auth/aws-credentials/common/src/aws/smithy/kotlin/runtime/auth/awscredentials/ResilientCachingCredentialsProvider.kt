@@ -55,6 +55,11 @@ public interface RefreshJitter {
 /**
  * Marks a [CredentialsProvider] as already implementing the refresh lifecycle, so wrapping it again would stack
  * two independent caches.
+ *
+ * A stable internal marker. It has no members, and public credentials providers in the AWS SDK for Kotlin implement
+ * it, so it is part of their binary interface: it will not be removed or given members without a deprecation cycle.
+ * It is still not for implementation outside the SDK, because implementing it tells the SDK that a provider caches and
+ * refreshes its own credentials.
  */
 @InternalApi
 public interface RefreshAwareCredentialsProvider : CredentialsProvider
