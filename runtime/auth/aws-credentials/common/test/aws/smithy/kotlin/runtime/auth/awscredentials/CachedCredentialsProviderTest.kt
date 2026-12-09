@@ -7,6 +7,7 @@ package aws.smithy.kotlin.runtime.auth.awscredentials
 
 import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.collections.Attributes
+import aws.smithy.kotlin.runtime.identity.Identity
 import aws.smithy.kotlin.runtime.time.Instant
 import aws.smithy.kotlin.runtime.time.ManualClock
 import io.kotest.matchers.string.shouldContain
@@ -29,6 +30,7 @@ class CachedCredentialsProviderTest {
         private val expiration: Instant? = null,
     ) : CredentialsProvider {
         var callCount = 0
+        val invalidated = mutableListOf<Identity>()
 
         override suspend fun resolve(attributes: Attributes): Credentials {
             callCount++
@@ -38,6 +40,35 @@ class CachedCredentialsProviderTest {
                 expiration = this@TestCredentialsProvider.expiration,
             )
         }
+
+        override suspend fun invalidate(rejectedIdentity: Identity) {
+            invalidated.add(rejectedIdentity)
+        }
+    }
+
+    @Test
+    fun testInvalidationReachesTheWrappedProviderAndDropsTheCachedCredentials() = runTest {
+        val source = TestCredentialsProvider(expiration = testExpiration)
+        val provider = CachedCredentialsProvider(source, clock = testClock)
+        val creds = provider.resolve()
+
+        provider.invalidate(creds)
+
+        assertEquals(listOf<Identity>(creds), source.invalidated, "forwarded, so a cache inside the source refreshes")
+        provider.resolve()
+        assertEquals(2, source.callCount, "the rejected credentials aren't served from this cache")
+    }
+
+    @Test
+    fun testInvalidationOfOtherCredentialsKeepsTheCachedCredentials() = runTest {
+        val source = TestCredentialsProvider(expiration = testExpiration)
+        val provider = CachedCredentialsProvider(source, clock = testClock)
+        provider.resolve()
+
+        provider.invalidate(Credentials("OTHER", "secret"))
+
+        provider.resolve()
+        assertEquals(1, source.callCount)
     }
 
     @Test
