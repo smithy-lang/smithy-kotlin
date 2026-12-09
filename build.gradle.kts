@@ -28,7 +28,7 @@ buildscript {
 
             FIXME: Figure out what broke our buildscript classpath, this is a temporary fix
              */
-            force("com.squareup.okhttp3:okhttp-coroutines:5.5.0")
+            force("com.squareup.okhttp3:okhttp-coroutines:5.5.1")
         }
     }
 }
@@ -83,7 +83,7 @@ allprojects {
 dokka {
     moduleName.set("Smithy Kotlin")
 
-    dokkaPublications.html {
+    dokkaPublications.configureEach {
         includes.from(
             rootProject.file("docs/dokka-presets/README.md"),
         )

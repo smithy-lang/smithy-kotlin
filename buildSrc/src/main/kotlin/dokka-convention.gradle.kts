@@ -6,6 +6,7 @@ import org.gradle.accessors.dm.LibrariesForLibs
 
 plugins {
     id("org.jetbrains.dokka")
+    id("aws.sdk.kotlin.gradle.dokkamarkdown")
 }
 
 // https://github.com/gradle/gradle/issues/15383
@@ -55,4 +56,5 @@ configurations.matching { it.name.startsWith("dokka") }.configureEach {
 
 dependencies {
     dokkaPlugin(project(":dokka-smithy"))
+    dokkaHtmlPlugin(libs.aws.kotlin.repo.tools.dokka.lazy.load)
 }
