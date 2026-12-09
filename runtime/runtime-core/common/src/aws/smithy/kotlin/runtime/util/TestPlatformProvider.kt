@@ -6,7 +6,6 @@
 package aws.smithy.kotlin.runtime.util
 
 import aws.smithy.kotlin.runtime.InternalApi
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import kotlin.jvm.JvmName
 
 /**
@@ -25,19 +24,6 @@ private constructor(
     private val os: OperatingSystem = OperatingSystem(OsFamily.Linux, "test"),
 ) : PlatformProvider,
     Filesystem by fs {
-
-    @Deprecated("Use TestPlatformProvider.of() instead", replaceWith = ReplaceWith("TestPlatformProvider.of()"))
-    @PlannedRemoval(major = 1, minor = 8)
-    public constructor() : this(emptyMap(), emptyMap(), MapFilesystem(filePathSeparator = "/"), OperatingSystem(OsFamily.Linux, "test"))
-
-    @Deprecated("Use TestPlatformProvider.of() instead", replaceWith = ReplaceWith("TestPlatformProvider.of(env, props, fs.mapValues { (_, v) -> TestFile(v) }, os)"))
-    @PlannedRemoval(major = 1, minor = 8)
-    public constructor(
-        env: Map<String, String> = emptyMap(),
-        props: Map<String, String> = emptyMap(),
-        fs: Map<String, String> = emptyMap(),
-        os: OperatingSystem = OperatingSystem(OsFamily.Linux, "test"),
-    ) : this(env, props, MapFilesystem(TestFile.transformMap(fs).toMutableMap(), separatorFor(os)), os)
 
     @InternalApi
     public companion object {
