@@ -71,6 +71,7 @@ public final class aws/smithy/kotlin/runtime/identity/IdentityProvider$DefaultIm
 
 public abstract class aws/smithy/kotlin/runtime/identity/IdentityProviderChain : aws/smithy/kotlin/runtime/identity/CloseableIdentityProvider {
 	public fun <init> ([Laws/smithy/kotlin/runtime/identity/IdentityProvider;)V
+	public final fun anyProvider (Lkotlin/jvm/functions/Function1;)Z
 	public fun close ()V
 	protected final fun getProviders ()[Laws/smithy/kotlin/runtime/identity/IdentityProvider;
 	public fun invalidate (Laws/smithy/kotlin/runtime/identity/Identity;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

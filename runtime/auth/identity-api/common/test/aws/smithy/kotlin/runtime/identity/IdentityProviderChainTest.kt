@@ -89,6 +89,16 @@ class IdentityProviderChainTest {
     }
 
     @Test
+    fun testAnyProviderSearchesNestedChains() {
+        val recording = RecordingProvider()
+        val chain = TestChain(TestProvider("a"), TestChain(TestProvider("b"), recording))
+
+        assertEquals(true, chain.anyProvider { it === recording })
+        assertEquals(true, chain.anyProvider { it is TestChain }, "a nested chain is itself a member")
+        assertEquals(false, TestChain(TestProvider("a")).anyProvider { it === recording })
+    }
+
+    @Test
     fun testCancellationDuringInvalidateIsNotSwallowed() = runTest {
         val cancelled = object : IdentityProvider {
             override suspend fun resolve(attributes: Attributes): TestIdentity = TestIdentity("cancelled")

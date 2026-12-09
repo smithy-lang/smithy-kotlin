@@ -50,6 +50,13 @@ public abstract class IdentityProviderChain<P : IdentityProvider, I : Identity>(
         throw chainException.value
     }
 
+    /**
+     * Whether any provider in this chain, including in chains nested in it, matches [predicate]. Lets the SDK tell
+     * whether invalidating the chain can reach a provider that refreshes its credentials.
+     */
+    @InternalApi
+    public fun anyProvider(predicate: (IdentityProvider) -> Boolean): Boolean = providers.any { predicate(it) || (it is IdentityProviderChain<*, *> && it.anyProvider(predicate)) }
+
     override suspend fun invalidate(rejectedIdentity: Identity) {
         val logger = coroutineContext.logger<IdentityProviderChain<*, *>>()
         providers.forEach { provider ->
