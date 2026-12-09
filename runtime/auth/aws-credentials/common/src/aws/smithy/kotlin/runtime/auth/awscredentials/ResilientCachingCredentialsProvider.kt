@@ -454,7 +454,23 @@ public class ResilientCachingCredentialsProvider(
 private val MAX_BACKOFF_AFTER_INVALIDATION = 90.seconds
 
 /**
- * Wraps this provider in a [ResilientCachingCredentialsProvider].
+ * Caches and refreshes this provider's credentials with the standard AWS SDK credential refresh behavior: a refresh
+ * ahead of expiration, continued use of the cached credentials when a refresh fails, a rate limit on refresh attempts
+ * after a failure, and immediate propagation of a non-recoverable error.
+ *
+ * Use it for a credentials provider that doesn't cache its own credentials, such as `ProcessCredentialsProvider` or a
+ * custom provider. The other AWS SDK for Kotlin credentials providers already cache and refresh their own, so wrapping
+ * them isn't needed. Close the returned provider when you're done with it; that also closes this one.
+ *
+ * Which behavior applies depends on the credentials: credentials whose provider declares static stability, such as
+ * the AWS SDK for Kotlin providers' credentials, keep being served after a failed refresh; credentials from other
+ * providers are served only while they are valid.
+ */
+public fun CredentialsProvider.resilientlyCached(): CloseableCredentialsProvider = ResilientCachingCredentialsProvider(source = this)
+
+/**
+ * Wraps this provider in a [ResilientCachingCredentialsProvider], with refresh timing that can be configured. For the
+ * SDK's own providers and tests; customers use the overload without parameters.
  */
 @InternalApi
 public fun CredentialsProvider.resilientlyCached(
