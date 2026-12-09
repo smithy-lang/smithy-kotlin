@@ -106,10 +106,15 @@ public class ResilientCachingCredentialsProvider(
 
     private val closed = atomic(false)
 
+    // How many refreshes have completed, successfully or not. Incremented only under refreshLock.
+    private val completedRefreshes = atomic(0L)
+
     override suspend fun resolve(attributes: Attributes): Credentials {
         check(!closed.value) { "Credentials provider is closed" }
 
-        val entry = state.value ?: return refreshBlocking(attributes)
+        // Read before the entry: if a refresh completes in between, a caller that goes on to wait shares its result.
+        val refreshesSeen = completedRefreshes.value
+        val entry = state.value ?: return refreshBlocking(attributes, refreshesSeen)
         // A rejection naming the credentials we hold forces every caller onto the mandatory path until a refresh
         // replaces them, so none of them is handed the rejected credentials while that refresh is in flight. The path
         // is still subject to the refresh backoff.
@@ -121,7 +126,7 @@ public class ResilientCachingCredentialsProvider(
             RefreshUrgency.Advisory -> refreshAdvisory(attributes, entry)
             // The backoff is checked before the lock, so while it holds, callers are served without queuing on it.
             RefreshUrgency.Mandatory -> if (entry.mayAttemptRefresh(now)) {
-                refreshBlocking(attributes)
+                refreshBlocking(attributes, refreshesSeen)
             } else {
                 errors.throwIfLive()
                 staleOrThrow(entry, null)
@@ -165,14 +170,18 @@ public class ResilientCachingCredentialsProvider(
      * Refresh, waiting for the lock. Used for the initial resolution, inside the mandatory window, and after a
      * rejection. On failure, [usableAt] decides whether the stale credentials are returned or the error is raised.
      *
-     * The rejection is read again here rather than passed in: it stays recorded until a refresh replaces the
-     * credentials it names, so a caller that waited for the lock while another refreshed sees it gone and returns the
-     * refreshed value, instead of refreshing a second time.
+     * [refreshesSeen] is how many refreshes had completed when the caller read the cache. If more have completed by the
+     * time it holds the lock, another caller refreshed while it waited: that outcome is this caller's too, success or
+     * failure, and it does not call the source again. Without this, credentials installed already inside a refresh
+     * window, such as short-lived or already-expired ones, would send each waiting caller to the source in turn. A
+     * change made by [invalidate] is not a refresh, so it doesn't count.
      */
-    private suspend fun refreshBlocking(attributes: Attributes): Credentials = refreshLock.withLock {
+    private suspend fun refreshBlocking(attributes: Attributes, refreshesSeen: Long): Credentials = refreshLock.withLock {
         errors.throwIfLive()
 
         val current = state.value
+        if (current != null && completedRefreshes.value != refreshesSeen) return@withLock staleOrThrow(current, null)
+
         val rejected = current != null && invalidation.isRejected(current.credentials)
 
         if (current != null) {
@@ -296,6 +305,7 @@ public class ResilientCachingCredentialsProvider(
             }
         }
         state.value = entry
+        completedRefreshes.incrementAndGet()
         errors.clear()
         // The installed credentials are none of the rejected ones, so every recorded rejection is now stale.
         invalidation.clear()
@@ -317,6 +327,7 @@ public class ResilientCachingCredentialsProvider(
         val backoff = jitter.refreshBackoff(backoffLifetime(kept, now))
         val updated = kept.withBackoff(now, backoff)
         state.value = updated
+        completedRefreshes.incrementAndGet()
         coroutineContext.logger<ResilientCachingCredentialsProvider>().warn {
             "Credential refresh failed: $reason. The SDK will continue using cached credentials. " +
                 "A refresh of these credentials will be attempted again after ${backoff.inWholeSeconds} seconds."
@@ -337,6 +348,7 @@ public class ResilientCachingCredentialsProvider(
         val backoff = jitter.refreshBackoff(backoffLifetime(kept, now))
         val updated = kept.withBackoff(now, backoff)
         state.value = updated
+        completedRefreshes.incrementAndGet()
         coroutineContext.logger<ResilientCachingCredentialsProvider>().warn(ex) {
             "Credential refresh failed: ${ex.message}. The SDK will continue using cached credentials. " +
                 "A refresh of these credentials will be attempted again after ${backoff.inWholeSeconds} seconds."

@@ -1103,6 +1103,87 @@ class ResilientCachingCredentialsProviderTest {
         assertTrue(resolved.all { it.accessKeyId == "AKID1" }, "all N get the same refreshed value")
     }
 
+    @Test
+    fun testConcurrentCallersShareARefreshThatReturnsShortLivedCredentials() = runTest {
+        val clock = ManualClock(epoch)
+        val gate = CompletableDeferred<Unit>()
+        val source = TestCredentialsProvider(
+            listOf(
+                // 4 minutes: already inside the 5-minute advisory window once installed
+                Result.success(testCredentials("AKID1", epoch + 4.minutes, stable)),
+                Result.success(testCredentials("AKID2", epoch + 4.hours, stable)),
+            ),
+            onResolve = { call -> if (call == 0) gate.await() },
+        )
+        val provider = cache(source, clock)
+
+        val resolved = coroutineScope {
+            val calls = List(5) { async { provider.resolve() } }
+            yield()
+            gate.complete(Unit)
+            calls.awaitAll()
+        }
+
+        assertEquals(1, source.callCount, "the waiters share the refresh instead of each calling the source")
+        assertTrue(resolved.all { it.accessKeyId == "AKID1" })
+    }
+
+    @Test
+    fun testConcurrentCallersOnExpiredCredentialsShareOneRefresh() = runTest {
+        val clock = ManualClock(epoch)
+        val gate = CompletableDeferred<Unit>()
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(testCredentials("AKID1", epoch + 1.hours, stable)),
+                Result.success(testCredentials("AKID2", epoch + 1.hours + 4.minutes, stable)),
+                Result.success(testCredentials("AKID3", epoch + 4.hours, stable)),
+            ),
+            onResolve = { call -> if (call == 1) gate.await() },
+        )
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        clock.advance(1.hours + 1.minutes) // the cached credentials have expired
+
+        val resolved = coroutineScope {
+            val calls = List(5) { async { provider.resolve() } }
+            yield()
+            gate.complete(Unit)
+            calls.awaitAll()
+        }
+
+        assertEquals(2, source.callCount, "one refresh for all five callers")
+        assertTrue(resolved.all { it.accessKeyId == "AKID2" })
+    }
+
+    @Test
+    fun testConcurrentCallersShareAFailedRefresh() = runTest {
+        val clock = ManualClock(epoch)
+        val gate = CompletableDeferred<Unit>()
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(testCredentials("AKID1", epoch + 2.hours, stable)),
+                Result.failure(ClientException("unavailable")),
+                Result.success(testCredentials("AKID2", epoch + 4.hours, stable)),
+            ),
+            onResolve = { call -> if (call == 1) gate.await() },
+        )
+        val provider = cache(source, clock)
+
+        provider.resolve()
+        clock.advance(2.hours - 30.seconds) // inside the mandatory window
+
+        val resolved = coroutineScope {
+            val calls = List(5) { async { provider.resolve() } }
+            yield()
+            gate.complete(Unit)
+            calls.awaitAll()
+        }
+
+        assertEquals(2, source.callCount, "one failed refresh, not one per caller")
+        assertTrue(resolved.all { it.accessKeyId == "AKID1" }, "every caller keeps the cached credentials")
+    }
+
     // --- close ---
 
     @Test
