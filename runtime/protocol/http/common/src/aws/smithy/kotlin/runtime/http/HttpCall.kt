@@ -45,9 +45,11 @@ public open class HttpCall(
      */
     @InternalApi
     public open fun cancelInFlight() {
-        runCatching {
+        try {
             // ensure the response is cancelled
             (response.body as? HttpBody.ChannelContent)?.readFrom()?.cancel(null)
+        } catch (_: Throwable) {
+            // best effort: a failure to cancel is ignored
         }
     }
 }

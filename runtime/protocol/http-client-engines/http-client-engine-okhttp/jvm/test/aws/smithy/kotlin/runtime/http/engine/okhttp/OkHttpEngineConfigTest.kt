@@ -150,23 +150,22 @@ class OkHttpEngineConfigTest {
 private class SilentHttp2Server : Closeable {
     private val serverSocket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     private val connections = CopyOnWriteArrayList<Socket>()
+    private val connectionThreads = CopyOnWriteArrayList<Thread>()
     private val requests = AtomicInteger()
 
     val port: Int = serverSocket.localPort
     val connectionsAccepted: Int get() = connections.size
     val requestsReceived: Int get() = requests.get()
 
-    init {
-        thread(isDaemon = true) {
-            while (true) {
-                val socket = try {
-                    serverSocket.accept()
-                } catch (_: IOException) {
-                    break
-                }
-                connections += socket
-                thread(isDaemon = true) { readUntilClosed(socket) }
+    private val acceptor: Thread = thread(isDaemon = true) {
+        while (true) {
+            val socket = try {
+                serverSocket.accept()
+            } catch (_: IOException) {
+                break
             }
+            connections += socket
+            connectionThreads += thread(isDaemon = true) { readUntilClosed(socket) }
         }
     }
 
@@ -190,7 +189,11 @@ private class SilentHttp2Server : Closeable {
 
     override fun close() {
         serverSocket.close()
+        // Wait for the acceptor to stop first, so every socket it accepted is in connections before they are closed
+        acceptor.join(THREAD_JOIN_TIMEOUT_MS)
         connections.forEach(Socket::close)
+        // Closing a socket ends its reader thread; wait for them so none outlives the test
+        connectionThreads.forEach { it.join(THREAD_JOIN_TIMEOUT_MS) }
     }
 }
 
@@ -198,3 +201,4 @@ private val EMPTY_SETTINGS_FRAME = byteArrayOf(0, 0, 0, 0x4, 0, 0, 0, 0, 0)
 private const val CLIENT_CONNECTION_PREFACE_LENGTH = 24L
 private const val FRAME_FLAGS_AND_STREAM_ID_LENGTH = 5L
 private const val HEADERS_FRAME_TYPE: Byte = 0x1
+private const val THREAD_JOIN_TIMEOUT_MS = 5_000L
