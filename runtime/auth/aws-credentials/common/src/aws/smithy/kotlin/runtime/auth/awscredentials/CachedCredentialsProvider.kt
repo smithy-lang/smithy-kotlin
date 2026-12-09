@@ -6,6 +6,7 @@ package aws.smithy.kotlin.runtime.auth.awscredentials
 
 import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.collections.Attributes
+import aws.smithy.kotlin.runtime.identity.Identity
 import aws.smithy.kotlin.runtime.io.closeIfCloseable
 import aws.smithy.kotlin.runtime.telemetry.logging.trace
 import aws.smithy.kotlin.runtime.time.Clock
@@ -63,13 +64,16 @@ public class CachedCredentialsProvider(
     private val clock: Clock = Clock.System,
 ) : CloseableCredentialsProvider {
 
-    private val cachedCredentials = CachedValue<Credentials>(null, bufferTime = refreshBufferWindow, clock)
+    private val refreshBufferWindow = refreshBufferWindow
+    private val cachedCredentials = atomic(newCache())
     private val closed = atomic(false)
+
+    private fun newCache() = CachedValue<Credentials>(null, bufferTime = refreshBufferWindow, clock)
 
     override suspend fun resolve(attributes: Attributes): Credentials {
         check(!closed.value) { "Credentials provider is closed" }
 
-        return cachedCredentials.getOrLoad {
+        return cachedCredentials.value.getOrLoad {
             coroutineContext.trace<CachedCredentialsProvider> { "refreshing credentials cache" }
             val providerCreds = source.resolve(attributes)
             // An expiration stated by the source is honored in full. [expireCredentialsAfter] places the cache
@@ -81,9 +85,20 @@ public class CachedCredentialsProvider(
         }
     }
 
+    /**
+     * Tells the wrapped provider, so that a cache inside it refreshes, and stops serving the rejected credentials from
+     * this one: the next resolution asks the wrapped provider again.
+     */
+    override suspend fun invalidate(rejectedIdentity: Identity) {
+        source.invalidate(rejectedIdentity)
+        val rejected = rejectedIdentity as? Credentials ?: return
+        val current = cachedCredentials.value
+        if (current.get()?.accessKeyId == rejected.accessKeyId) cachedCredentials.compareAndSet(current, newCache())
+    }
+
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        cachedCredentials.close()
+        cachedCredentials.value.close()
         source.closeIfCloseable()
     }
 
