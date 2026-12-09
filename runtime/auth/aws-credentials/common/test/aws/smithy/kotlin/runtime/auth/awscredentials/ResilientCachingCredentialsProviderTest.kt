@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
@@ -1236,6 +1237,37 @@ class ResilientCachingCredentialsProviderTest {
 
         assertEquals(2, source.callCount, "one failed refresh, not one per caller")
         assertTrue(resolved.all { it.accessKeyId == "AKID1" }, "every caller keeps the cached credentials")
+    }
+
+    @Test
+    fun testAChainFailureIsClassifiedByTheProviderThatSuppliedTheCachedCredentials() = runTest {
+        // On EC2 with a profile whose SSO session isn't signed in: the profile fails non-recoverably every time, and the
+        // credentials come from IMDS. When IMDS is briefly unavailable, the cached IMDS credentials keep being served.
+        val clock = ManualClock(epoch)
+        val profile = TestCredentialsProvider(List(3) { Result.failure(nonRecoverable("SSO session not signed in")) })
+        val imds = TestCredentialsProvider(
+            listOf(
+                Result.success(testCredentials("AKID-IMDS", epoch + 2.hours, stable)),
+                Result.failure(ClientException("IMDS briefly unavailable")),
+            ),
+        )
+        val provider = cache(CredentialsProviderChain(profile, imds), clock)
+
+        assertEquals("AKID-IMDS", provider.resolve().accessKeyId)
+        clock.advance(2.hours - 30.seconds) // inside the mandatory window
+        assertEquals("AKID-IMDS", provider.resolve().accessKeyId, "recoverable: the supplier's failure decides")
+    }
+
+    @Test
+    fun testAChainFailureWithNothingCachedIsNonRecoverableIfAnyProviderSaysSo() = runTest {
+        // On a laptop whose only credentials are an expired SSO session: IMDS fails too, and the session error surfaces.
+        val clock = ManualClock(epoch)
+        val profile = TestCredentialsProvider(listOf(Result.failure(nonRecoverable("SSO session expired"))))
+        val imds = TestCredentialsProvider(listOf(Result.failure(ClientException("no instance metadata"))))
+        val provider = cache(CredentialsProviderChain(profile, imds), clock)
+
+        val ex = assertFails { provider.resolve() }
+        assertTrue(ex.isNonRecoverableCredentialsError())
     }
 
     // --- close ---

@@ -79,6 +79,10 @@ public abstract class aws/smithy/kotlin/runtime/identity/IdentityProviderChain :
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class aws/smithy/kotlin/runtime/identity/IdentityProviderChainKt {
+	public static final fun getLastResolvedProviderFailure ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
+}
+
 public abstract interface class aws/smithy/kotlin/runtime/identity/IdentityProviderConfig {
 	public abstract fun identityProviderForScheme-kHcdgsI (Ljava/lang/String;)Laws/smithy/kotlin/runtime/identity/IdentityProvider;
 }

@@ -89,6 +89,24 @@ class IdentityProviderChainTest {
     }
 
     @Test
+    fun testATotalFailureNamesTheFailureOfTheProviderThatLastResolved() = runTest {
+        var secondFails = false
+        val second = object : IdentityProvider {
+            override suspend fun resolve(attributes: Attributes): TestIdentity = if (secondFails) error("second is briefly unavailable") else TestIdentity("second")
+        }
+        val chain = TestChain(TestProvider(), second)
+
+        val first = assertFails { TestChain(TestProvider(), TestProvider()).resolve() } as IdentityProviderException
+        assertEquals(null, first.sdkErrorMetadata.attributes.getOrNull(LastResolvedProviderFailure), "nothing resolved before")
+
+        chain.resolve()
+        secondFails = true
+        val ex = assertFails { chain.resolve() } as IdentityProviderException
+        assertEquals("second is briefly unavailable", ex.sdkErrorMetadata.attributes.getOrNull(LastResolvedProviderFailure)?.message)
+        assertEquals(2, ex.suppressedExceptions.size, "every provider's failure is still attached")
+    }
+
+    @Test
     fun testAnyProviderSearchesNestedChains() {
         val recording = RecordingProvider()
         val chain = TestChain(TestProvider("a"), TestChain(TestProvider("b"), recording))
