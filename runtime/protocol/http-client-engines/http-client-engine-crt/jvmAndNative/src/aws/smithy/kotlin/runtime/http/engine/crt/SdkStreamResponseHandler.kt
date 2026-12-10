@@ -21,9 +21,12 @@ import aws.smithy.kotlin.runtime.telemetry.logging.logger
 import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
@@ -110,7 +113,8 @@ internal class SdkStreamResponseHandler(
     private fun createHttpResponseBody(contentLength: Long?): HttpBody {
         // Reads from [bodyChan] drive CRT window replenishment: as the downstream consumer drains bytes we hand the
         // same number of bytes back to the flow-control window.
-        val ch = WindowManagedReadChannel(bodyChan, readTimeout, ::onDataConsumed) {
+        val timerDispatcher = callContext[ContinuationInterceptor] ?: Dispatchers.Default
+        val ch = WindowManagedReadChannel(bodyChan, readTimeout, timerDispatcher, ::onDataConsumed) {
             failOnTimeout("socket read timed out after $readTimeout waiting for response body data")
         }
         bodyConsumable = true
@@ -354,11 +358,14 @@ internal class SdkStreamResponseHandler(
  * consumer has drained (and thereby acknowledged) previously delivered bytes.
  *
  * A read that has to wait for CRT to deliver more data fails with the exception from [onReadTimeout] if nothing
- * arrives within [readTimeout].
+ * arrives within [readTimeout]. The wait is timed on [timerDispatcher], the engine call's dispatcher, not the
+ * reader's. A reader's dispatcher may use virtual time (e.g. `runTest`), which would skip ahead while CRT delivers
+ * data on its own threads and fire the timeout early.
  */
 private class WindowManagedReadChannel(
     private val delegate: SdkByteChannel,
     private val readTimeout: Duration,
+    private val timerDispatcher: CoroutineContext,
     private val onConsumed: (Int) -> Unit,
     private val onReadTimeout: () -> Throwable,
 ) : SdkByteReadChannel by delegate {
@@ -368,7 +375,9 @@ private class WindowManagedReadChannel(
         val rc = if (delegate.availableForRead > 0 || delegate.isClosedForRead) {
             delegate.read(sink, limit)
         } else {
-            withTimeoutOrNull(readTimeout) { delegate.read(sink, limit) } ?: throw onReadTimeout()
+            withContext(timerDispatcher) {
+                withTimeoutOrNull(readTimeout) { delegate.read(sink, limit) }
+            } ?: throw onReadTimeout()
         }
         if (rc > 0) onConsumed(rc.toInt())
         return rc
