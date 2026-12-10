@@ -17,6 +17,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -951,6 +952,27 @@ class ResilientCachingCredentialsProviderTest {
 
         clock.advance(75.seconds)
         assertEquals("AKID2", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testARejectionThatNoRefreshAppliedStillRoutesTheNextCallToARefresh() = runTest {
+        // Undated and dated credentials alike: the rejection was recorded while the lock was held by a call that returned
+        // without refreshing, so nothing moved the expiration. With the lock free, the next call refreshes.
+        listOf(null, epoch + 2.hours).forEach { expiration ->
+            val clock = ManualClock(epoch)
+            val first = testCredentials("AKID1", expiration, stable)
+            val source = TestCredentialsProvider(
+                listOf(Result.success(first), Result.success(testCredentials("AKID2", expiration, stable))),
+            )
+            val provider = cache(source, clock)
+
+            provider.resolve()
+            // Held by a call that returns without refreshing: invalidate() can't take the lock, so it only records it.
+            provider.refreshLock.withLock { provider.invalidate(first) }
+
+            assertEquals("AKID2", provider.resolve().accessKeyId, "expiration=$expiration: not served as valid")
+            assertEquals(2, source.callCount)
+        }
     }
 
     @Test
