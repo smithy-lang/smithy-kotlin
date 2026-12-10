@@ -13,8 +13,9 @@ import kotlin.time.Duration
  * Keeping the deadlines in the entry rather than in sibling fields makes it impossible for them to describe
  * credentials other than [credentials]. The entry is immutable: every transition below returns a new one.
  *
- * A source that stated no expiration leaves [expiresAt] and [mandatoryAt] null. That is what makes it
- * impossible to block a caller for, or fail a caller against, a deadline this class invented.
+ * A source that stated no expiration leaves [expiresAt] and [mandatoryAt] null, until a rejection by a target service
+ * sets both to the time of the rejection ([withExpirationAt]). That is what makes it impossible to block a caller for,
+ * or fail a caller against, a deadline this class invented.
  */
 internal data class CacheEntry(
     val credentials: Credentials,
@@ -23,6 +24,10 @@ internal data class CacheEntry(
     val advisoryAt: Instant,
     val mandatoryAt: Instant?, // null with [expiresAt]: nothing to block for
     val nextRefreshAllowedAt: Instant? = null,
+    // Whether the source returned [credentials] without an expiration. Kept by every transition below, including
+    // [withExpirationAt], which gives them one: whether a later response without an expiration may replace them
+    // depends on what the source returned, not on the expiration a rejection set.
+    val obtainedWithoutExpiration: Boolean = expiresAt == null,
 )
 
 /** How badly a refresh is needed at a given instant. */
@@ -102,23 +107,24 @@ internal fun CacheEntry.withBackoff(now: Instant, backoff: Duration): CacheEntry
  * that reads it, such as another cache, sees them as expired too, and [remainingLifetime] is zero, so the refresh
  * backoff is the one for expired credentials.
  *
- * Applies only to dated credentials with static stability, and only moves the expiration earlier. Credentials outside
- * that scope keep the behavior they already had: an undated value, or one whose provider does not declare static
- * stability, would otherwise stop being usable at all. The refresh windows are clamped to [now] rather than recomputed,
- * so they keep describing the same credentials; see [withBackoff].
+ * Applies to credentials with static stability, including ones obtained without an expiration, which get one, and
+ * only moves an expiration earlier. Credentials whose provider does not declare static stability keep the behavior they
+ * already had: expired, they would stop being usable at all. The refresh windows are clamped to [now] rather than
+ * recomputed, so they keep describing the same credentials; see [withBackoff]. [CacheEntry.obtainedWithoutExpiration]
+ * is kept.
  */
 internal fun CacheEntry.withExpirationAt(now: Instant): CacheEntry {
-    if (!expiresOnRejection || expiresAt!! <= now) return this
+    if (!expiresOnRejection || (expiresAt != null && expiresAt <= now)) return this
     return copy(
         credentials = credentials.copy(expiration = now),
         expiresAt = now,
         advisoryAt = minOf(advisoryAt, now),
-        mandatoryAt = mandatoryAt?.let { minOf(it, now) },
+        mandatoryAt = mandatoryAt?.let { minOf(it, now) } ?: now,
     )
 }
 
-/** Whether a rejection expires these credentials ([withExpirationAt]): they're dated, with static stability. */
-internal val CacheEntry.expiresOnRejection: Boolean get() = policy.staticStability && expiresAt != null
+/** Whether a rejection expires these credentials ([withExpirationAt]): their provider declares static stability. */
+internal val CacheEntry.expiresOnRejection: Boolean get() = policy.staticStability
 
 /**
  * How long the cached credentials have left at [now]: zero once they have expired, and [Duration.INFINITE] when the

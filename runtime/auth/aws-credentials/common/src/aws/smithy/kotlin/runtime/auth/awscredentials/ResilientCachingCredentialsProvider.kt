@@ -100,8 +100,9 @@ public class ResilientCachingCredentialsProvider(
     private val errors = NonRecoverableErrorCache(clock)
     private val invalidation = InvalidationSignal()
 
-    // Serializes refreshes. Advisory refreshes use tryLock (skip if busy); mandatory refreshes wait.
-    private val refreshLock = Mutex()
+    // Serializes refreshes. Advisory refreshes use tryLock (skip if busy); mandatory refreshes wait. Internal so tests
+    // can hold it, to reproduce a call that holds the lock without refreshing.
+    internal val refreshLock = Mutex()
 
     // Read on every resolve without holding the lock, so it must be atomic. Written only under refreshLock.
     private val state = atomic<CacheEntry?>(null)
@@ -120,12 +121,15 @@ public class ResilientCachingCredentialsProvider(
         // Read before the entry: if a refresh completes in between, a caller that goes on to wait shares its result.
         val refreshesSeen = completedRefreshes.value
         val entry = state.value ?: return refreshBlocking(attributes, refreshesSeen)
-        // Rejected credentials that a rejection expires are routed by their expiration: invalidate() expires them when
-        // it can take the lock, and a refresh that holds the lock and fails expires them then. Until then, callers that
-        // can be served keep using them, as while any refresh is in flight. Rejected credentials whose expiration can't
-        // be moved (undated, or without static stability) force the mandatory path instead. Either way, the path is
-        // still subject to the refresh backoff.
-        val invalidated = invalidation.isRejected(entry.credentials) && !entry.expiresOnRejection
+        // Rejected credentials take the mandatory path, except while a refresh holds the lock: that refresh applies the
+        // rejection (it fails if it returns the rejected credentials, and expires them if it fails), and until it ends,
+        // callers that can be served keep using the cached credentials. With the lock free, a rejection that nothing
+        // applied -- recorded while the lock was held by a call that returned without refreshing, or of credentials
+        // whose expiration isn't moved (without static stability) -- still routes this call to a refresh, instead of
+        // the rejected credentials being served as valid until their refresh window. invalidate() expires the cached
+        // credentials when it can take the lock, so those are mandatory by their expiration anyway. Either way, the
+        // path is still subject to the refresh backoff.
+        val invalidated = invalidation.isRejected(entry.credentials) && (!entry.expiresOnRejection || !refreshLock.isLocked)
         val now = clock.now()
 
         return when (entry.urgency(now, invalidated)) {
@@ -290,7 +294,8 @@ public class ResilientCachingCredentialsProvider(
         // whose cached credentials do have one, such a response is an anomaly rather than a replacement: a failed
         // refresh. A source this feature does not govern keeps its existing behavior: a chain can legitimately move
         // from dated credentials to, say, long-term keys.
-        if (policy.staticStability && fetched.expiration == null && previous?.expiresAt != null) {
+        // Decided by what the source returned for the cached credentials, not by the expiration a rejection gave them.
+        if (policy.staticStability && fetched.expiration == null && previous != null && !previous.obtainedWithoutExpiration) {
             return keepCachedAfter(previous, "the credential source returned credentials without an expiration")
         }
 
@@ -372,8 +377,9 @@ public class ResilientCachingCredentialsProvider(
 
     /**
      * The remaining lifetime the refresh backoff is computed from. Rejected credentials count as expired, so a refresh
-     * that fails after an invalidation backs off as it would for expired credentials. For dated credentials with static
-     * stability [CacheEntry.withExpirationAt] already makes that so; this also covers the credentials it leaves unchanged.
+     * that fails after an invalidation backs off as it would for expired credentials. For credentials with static
+     * stability, dated or not, [CacheEntry.withExpirationAt] already makes that so; this also covers the credentials it
+     * leaves unchanged.
      */
     private fun backoffLifetime(entry: CacheEntry, now: Instant): Duration = if (invalidation.isRejected(entry.credentials)) Duration.ZERO else entry.remainingLifetime(now)
 
