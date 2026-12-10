@@ -2,72 +2,23 @@
  * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
  * SPDX-License-Identifier: Apache-2.0
  */
-@file:OptIn(PlannedRemoval::class)
-
 package aws.smithy.kotlin.runtime.util
 
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /**
  * Verifies that the suspending [Filesystem] API does not run blocking work on the caller's thread.
  */
 class FilesystemDispatchJVMTest {
-    // Records the thread each deprecated blocking member runs on
-    @Suppress("OVERRIDE_DEPRECATION")
-    private class RecordingFilesystem : Filesystem {
-        val threads: MutableList<Thread> = Collections.synchronizedList(mutableListOf())
-        private fun record() {
-            threads += Thread.currentThread()
-        }
-
-        override val filePathSeparator: String = "/"
-        override suspend fun readFileOrNull(path: String): ByteArray? = error("not needed for test")
-        override suspend fun writeFile(path: String, data: ByteArray): Unit = error("not needed for test")
-        override fun fileExists(path: String): Boolean = error("not needed for test")
-        override fun write(path: String, data: ByteArray, writeType: WriteType, mustExist: Boolean, permissions: String?) = record()
-        override fun read(path: String, amount: Long, offset: Long, readAll: Boolean): ByteArray = byteArrayOf().also { record() }
-        override fun list(path: String, mustExist: Boolean): Collection<String> = emptyList<String>().also { record() }
-        override fun createDir(path: String, mustCreate: Boolean) = record()
-        override fun delete(path: String, mustExist: Boolean) = record()
-        override fun atomicMove(source: String, destination: String, mustExist: Boolean, overwrite: Boolean) = record()
-        override fun exists(path: String): Boolean = true.also { record() }
-        override fun size(path: String, mustExist: Boolean): Long = 0L.also { record() }
-    }
-
-    @Test
-    fun testDefaultsDispatchOffCallerThread() {
-        val fs = RecordingFilesystem()
-        val caller = Thread.currentThread()
-
-        runBlocking {
-            fs.readFile("a")
-            fs.readFile("a", offset = 0, length = 1)
-            fs.writeFile("a", byteArrayOf(), WriteType.OVERWRITE)
-            fs.pathExists("a")
-            fs.fileSize("a")
-            fs.listDirectory("a")
-            fs.createDirectories("a")
-            fs.remove("a")
-            fs.rename("a", "b")
-        }
-
-        assertEquals(9, fs.threads.size)
-        fs.threads.forEach { assertTrue(it != caller, "blocking work ran on the caller thread ${it.name}") }
-    }
-
     // A FIFO blocks open() until the other end opens it. The test runs on a single-threaded event loop: if the
     // provider blocked that thread, the coroutine opening the other end could never run and the loop would hang.
     private fun assertDoesNotBlockCaller(
@@ -114,6 +65,13 @@ class FilesystemDispatchJVMTest {
     @Test
     fun testSystemReadFileOrNullDoesNotBlockCaller() = assertDoesNotBlockCaller(
         block = { assertContentEquals("hi".encodeToByteArray(), PlatformProvider.System.readFileOrNull(it)) },
+        otherEnd = { it.writeBytes("hi".encodeToByteArray()) },
+    )
+
+    // readFile is a Filesystem default that PlatformProvider.System does not override
+    @Test
+    fun testSystemReadFileDoesNotBlockCaller() = assertDoesNotBlockCaller(
+        block = { assertContentEquals("hi".encodeToByteArray(), PlatformProvider.System.readFile(it)) },
         otherEnd = { it.writeBytes("hi".encodeToByteArray()) },
     )
 
