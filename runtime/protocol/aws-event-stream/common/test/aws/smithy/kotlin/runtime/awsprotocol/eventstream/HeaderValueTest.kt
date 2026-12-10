@@ -5,10 +5,8 @@
 
 package aws.smithy.kotlin.runtime.awsprotocol.eventstream
 
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.io.SdkBuffer
 import aws.smithy.kotlin.runtime.time.Instant
-import aws.smithy.kotlin.runtime.util.Uuid
 import io.kotest.matchers.string.shouldContain
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -30,12 +28,6 @@ class HeaderValueTest {
         assertContentEquals("foo".encodeToByteArray(), HeaderValue.ByteArray("foo".encodeToByteArray()).expectByteArray())
         val ts = Instant.now()
         assertEquals(ts, HeaderValue.Timestamp(ts).expectTimestamp())
-        @Suppress("DEPRECATION")
-        @OptIn(PlannedRemoval::class)
-        val uuid = Uuid.random()
-        @Suppress("DEPRECATION")
-        @OptIn(PlannedRemoval::class)
-        assertEquals(uuid, HeaderValue.Uuid(uuid).expectUuid())
         val uuid4 = KotlinUuid.random()
         assertEquals(uuid4, HeaderValue.Uuid4(uuid4).expectUuid4())
 

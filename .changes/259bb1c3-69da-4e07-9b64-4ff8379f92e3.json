@@ -1,0 +1,6 @@
+{
+    "id": "259bb1c3-69da-4e07-9b64-4ff8379f92e3",
+    "type": "misc",
+    "description": "**Breaking**: Remove deprecated APIs that were scheduled for removal in 1.8: `OkHttpEngineConfig.connectionIdlePollingInterval` (use `retryOnConnectionFailure`), the blocking `Filesystem` members (use the suspending equivalents), the `TestPlatformProvider` constructors (use `TestPlatformProvider.of()`), `Filesystem.fromMap(Map<String, ByteArray>)`, `aws.smithy.kotlin.runtime.util.Uuid` (use `kotlin.uuid.Uuid`), `HeaderValue.Uuid` and `HeaderValue.expectUuid()` (use `HeaderValue.Uuid4` and `HeaderValue.expectUuid4()`), and the `dumpRequest` and `dumpResponse` overloads without an `ExecutionContext` parameter",
+    "requiresMinorVersionBump": true
+}
