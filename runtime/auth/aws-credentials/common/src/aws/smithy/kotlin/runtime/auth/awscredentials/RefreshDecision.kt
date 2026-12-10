@@ -13,8 +13,9 @@ import kotlin.time.Duration
  * Keeping the deadlines in the entry rather than in sibling fields makes it impossible for them to describe
  * credentials other than [credentials]. The entry is immutable: every transition below returns a new one.
  *
- * A source that stated no expiration leaves [expiresAt] and [mandatoryAt] null. That is what makes it
- * impossible to block a caller for, or fail a caller against, a deadline this class invented.
+ * A source that stated no expiration leaves [expiresAt] and [mandatoryAt] null, until a rejection by a target service
+ * sets both to the time of the rejection ([withExpirationAt]). That is what makes it impossible to block a caller for,
+ * or fail a caller against, a deadline this class invented.
  */
 internal data class CacheEntry(
     val credentials: Credentials,

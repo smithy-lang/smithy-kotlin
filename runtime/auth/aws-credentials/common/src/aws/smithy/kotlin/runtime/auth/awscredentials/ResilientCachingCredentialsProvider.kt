@@ -377,8 +377,9 @@ public class ResilientCachingCredentialsProvider(
 
     /**
      * The remaining lifetime the refresh backoff is computed from. Rejected credentials count as expired, so a refresh
-     * that fails after an invalidation backs off as it would for expired credentials. For dated credentials with static
-     * stability [CacheEntry.withExpirationAt] already makes that so; this also covers the credentials it leaves unchanged.
+     * that fails after an invalidation backs off as it would for expired credentials. For credentials with static
+     * stability, dated or not, [CacheEntry.withExpirationAt] already makes that so; this also covers the credentials it
+     * leaves unchanged.
      */
     private fun backoffLifetime(entry: CacheEntry, now: Instant): Duration = if (invalidation.isRejected(entry.credentials)) Duration.ZERO else entry.remainingLifetime(now)
 
