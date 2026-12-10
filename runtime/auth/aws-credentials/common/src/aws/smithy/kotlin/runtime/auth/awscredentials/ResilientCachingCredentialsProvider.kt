@@ -122,9 +122,9 @@ public class ResilientCachingCredentialsProvider(
         val entry = state.value ?: return refreshBlocking(attributes, refreshesSeen)
         // Rejected credentials that a rejection expires are routed by their expiration: invalidate() expires them when
         // it can take the lock, and a refresh that holds the lock and fails expires them then. Until then, callers that
-        // can be served keep using them, as while any refresh is in flight. Rejected credentials whose expiration can't
-        // be moved (undated, or without static stability) force the mandatory path instead. Either way, the path is
-        // still subject to the refresh backoff.
+        // can be served keep using them, as while any refresh is in flight. Rejected credentials whose expiration isn't
+        // moved (without static stability) force the mandatory path instead. Either way, the path is still subject to
+        // the refresh backoff.
         val invalidated = invalidation.isRejected(entry.credentials) && !entry.expiresOnRejection
         val now = clock.now()
 
@@ -290,7 +290,8 @@ public class ResilientCachingCredentialsProvider(
         // whose cached credentials do have one, such a response is an anomaly rather than a replacement: a failed
         // refresh. A source this feature does not govern keeps its existing behavior: a chain can legitimately move
         // from dated credentials to, say, long-term keys.
-        if (policy.staticStability && fetched.expiration == null && previous?.expiresAt != null) {
+        // Decided by what the source returned for the cached credentials, not by the expiration a rejection gave them.
+        if (policy.staticStability && fetched.expiration == null && previous != null && !previous.obtainedWithoutExpiration) {
             return keepCachedAfter(previous, "the credential source returned credentials without an expiration")
         }
 

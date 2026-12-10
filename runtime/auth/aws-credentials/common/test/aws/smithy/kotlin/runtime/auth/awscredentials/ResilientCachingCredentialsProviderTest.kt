@@ -891,6 +891,85 @@ class ResilientCachingCredentialsProviderTest {
     }
 
     @Test
+    fun testInvalidationExpiresCredentialsObtainedWithoutAnExpiration() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", null, stable) // for example IMDS without an Expiration
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.failure(ClientException("unavailable")),
+                Result.success(testCredentials("AKID2", null, stable)),
+            ),
+        )
+        val jitter = TestJitter(backoff = 75.seconds)
+        val provider = cache(source, clock, jitter = jitter)
+
+        provider.resolve()
+        clock.advance(2.minutes)
+        provider.invalidate(first)
+        val invalidatedAt = clock.now()
+        assertEquals(invalidatedAt, provider.cachedEntry?.expiresAt, "a rejection gives them an expiration: now")
+
+        clock.advance(1.seconds)
+        assertExpiredCopy(first, provider.resolve(), invalidatedAt, "the refresh fails; kept, expired at the rejection")
+        assertEquals(listOf(Duration.ZERO), jitter.remainingLifetimes, "the backoff for no lifetime left: 60-90 seconds")
+
+        clock.advance(75.seconds)
+        val replacement = provider.resolve()
+        assertEquals("AKID2", replacement.accessKeyId, "a replacement without an expiration succeeds")
+        assertEquals(null, replacement.expiration)
+        assertEquals(3, source.callCount)
+    }
+
+    @Test
+    fun testARejectionDuringAFailedInFlightRefreshExpiresUndatedCredentialsAtTheFailure() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", null, stable)
+        val gate = CompletableDeferred<Unit>()
+        val source = TestCredentialsProvider(
+            listOf(
+                Result.success(first),
+                Result.failure(ClientException("unavailable")),
+                Result.success(testCredentials("AKID2", null, stable)),
+            ),
+            onResolve = { call -> if (call == 1) gate.await() },
+        )
+        val provider = cache(source, clock, defaultLifetime = 15.minutes, jitter = TestJitter(backoff = 75.seconds))
+
+        provider.resolve()
+        clock.advance(15.minutes) // the re-read point: an advisory refresh
+
+        coroutineScope {
+            val refresh = async { provider.resolve() }
+            yield()
+            provider.invalidate(first) // the refresh holds the lock
+            assertEquals(null, provider.cachedEntry?.expiresAt, "unchanged while the refresh runs")
+            clock.advance(1.seconds)
+            gate.complete(Unit)
+            assertExpiredCopy(first, refresh.await(), epoch + 15.minutes + 1.seconds, "expired at the failure")
+        }
+
+        clock.advance(75.seconds)
+        assertEquals("AKID2", provider.resolve().accessKeyId)
+    }
+
+    @Test
+    fun testAnUndatedResponseStillFailsARefreshOfCredentialsObtainedWithAnExpiration() = runTest {
+        val clock = ManualClock(epoch)
+        val first = testCredentials("AKID1", epoch + 2.hours, stable)
+        val source = TestCredentialsProvider(
+            listOf(Result.success(first), Result.success(testCredentials("AKID2", null, stable))),
+        )
+        val provider = cache(source, clock, jitter = TestJitter(backoff = 75.seconds))
+
+        provider.resolve()
+        provider.invalidate(first)
+        // The rejection set an expiration, but these were obtained with one: an undated response doesn't replace them.
+        assertExpiredCopy(first, provider.resolve(), epoch, "a failed refresh: the cached credentials are kept")
+        assertEquals(2, source.callCount)
+    }
+
+    @Test
     fun testInvalidationLeavesTheExpirationOfCredentialsWithoutStaticStability() = runTest {
         val clock = ManualClock(epoch)
         val first = testCredentials("AKID1", epoch + 2.hours, CredentialsRefreshBehavior.NonRefreshable)
