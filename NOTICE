@@ -13,6 +13,12 @@ from the zlib-ng project (https://github.com/zlib-ng/zlib-ng), licensed under th
 Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler.
 
 
+This software includes a port of the constant-time modular inversion (secp256k1_modinv32) in
+runtime/runtime-core/common/src/aws/smithy/kotlin/runtime/hashing/pure/PureEcdsa.kt
+from the libsecp256k1 project (https://github.com/bitcoin-core/secp256k1), licensed under the MIT license.
+Copyright (c) 2020 Peter Dettman. Copyright (c) 2013 Pieter Wuille.
+
+
 This software includes a copy of async primitives (runtime/runtime-core/common/src/aws/smithy/kotlin/runtime/io/internal/AwaitingSlot.kt) 
 from the Ktor project (https://github.com/ktorio/ktor).
 Copyright 2014-2021 JetBrains s.r.o and contributors.
