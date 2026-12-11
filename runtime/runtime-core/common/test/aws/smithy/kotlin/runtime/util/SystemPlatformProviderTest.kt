@@ -17,6 +17,8 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 class SystemPlatformProviderTest {
+    private val isBrowser = PlatformProvider.System.isBrowser
+
     @Test
     fun testReadWriteFile() = runTest {
         val ps = PlatformProvider.System
@@ -52,6 +54,13 @@ class SystemPlatformProviderTest {
 
     @Test
     fun testGetEnv() = runTest {
+        if (isBrowser) {
+            // browsers have no environment
+            assertNull(PlatformProvider.System.getenv("PATH"))
+            assertNull(PlatformProvider.System.getenv("THIS_ENV_VAR_IS_NOT_SET"))
+            return@runTest
+        }
+
         val envVarKeys = listOf("PATH", "USERPROFILE") // PATH is not set on Windows CI
         assertNotNull(
             envVarKeys.firstNotNullOfOrNull { PlatformProvider.System.getenv(it) },
@@ -63,6 +72,11 @@ class SystemPlatformProviderTest {
     @Test
     fun testGetAllEnvVars() = runTest {
         val allEnv = PlatformProvider.System.getAllEnvVars()
+        if (isBrowser) {
+            // browsers have no environment
+            assertTrue(allEnv.isEmpty())
+            return@runTest
+        }
         assertTrue(allEnv.isNotEmpty())
 
         val envVarKeys = listOf("PATH", "USERPROFILE") // PATH is not set on Windows CI
@@ -74,6 +88,11 @@ class SystemPlatformProviderTest {
     @Test
     fun testOsInfo() = runTest {
         val osInfo = PlatformProvider.System.osInfo()
+        if (isBrowser) {
+            // a browser does not expose the operating system
+            assertEquals(OperatingSystem(OsFamily.Unknown, null), osInfo)
+            return@runTest
+        }
         assertNotEquals(OsFamily.Unknown, osInfo.family)
     }
 
