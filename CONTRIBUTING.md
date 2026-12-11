@@ -283,3 +283,31 @@ OCI_EXE=docker python3 .github/scripts/run-container-test.py --distro al2 --arch
 ```
 
 See the usage/help for different distributions provided: `python3 .github/scripts/run-container.py -h`
+
+## Kotlin/Wasm
+
+The `wasmJs` target is off by default; enable it for a build with `-Paws.kotlin.wasm=true` (every Gradle command below
+needs it). Runtime modules then opt in to the target individually (a `wasmJs/` or `nativeAndWeb/` source directory, or
+`aws.kotlin.wasmJs=true` in the module's own `gradle.properties`); see the `kmp-conventions` plugin in
+aws-kotlin-repo-tools.
+
+To run a module's tests on Node.js:
+
+```sh
+./gradlew -Paws.kotlin.wasm=true :runtime:runtime-core:wasmJsNodeTest
+```
+
+Parts of the runtime are not implemented on Wasm yet and throw `NotImplementedError` ("Not yet implemented on
+wasmJs: ..."), so the tests that use them fail. To run only some tests, add a filter such as
+`--tests '*SystemDefaultProviderWasmJsTest*'`.
+
+### yarn.lock
+
+The Wasm tests run on Node.js through npm packages that the Kotlin Gradle plugin installs with Yarn.
+The resolved versions are pinned in `kotlin-js-store/wasm/yarn.lock`, which is committed: a Wasm build fails if the
+lock file it generates differs from the committed one. When a change (for example a Kotlin or dependency version bump)
+changes the npm dependencies, refresh the lock file and commit it with that change:
+
+```sh
+./gradlew -Paws.kotlin.wasm=true kotlinWasmUpgradeYarnLock
+```
