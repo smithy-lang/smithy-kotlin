@@ -33,4 +33,11 @@ class SystemDefaultProviderWasmJsTest {
         assertNull(provider.getProperty("java.version"))
         assertTrue(provider.getAllProperties().isEmpty())
     }
+
+    @Test
+    fun testOsInfo() {
+        val os = provider.osInfo()
+        assertNotEquals(OsFamily.Unknown, os.family)
+        assertFalse(os.version.isNullOrEmpty(), "expected an OS version on Node.js")
+    }
 }

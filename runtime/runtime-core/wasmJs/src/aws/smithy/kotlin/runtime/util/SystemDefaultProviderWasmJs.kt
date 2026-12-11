@@ -15,6 +15,8 @@ import aws.smithy.kotlin.runtime.PlannedRemoval
  * * Environment: on Node.js, environment variables are read from `process.env` (its own string-valued keys only).
  *   Other hosts have no environment, so [getenv] returns null and [getAllEnvVars] is empty.
  * * System properties: not available on Wasm; [getProperty] returns null and [getAllProperties] is empty.
+ * * OS info: on Node.js the family comes from `process.platform` and the version from `os.release()`. On other hosts the
+ *   family is [OsFamily.Unknown] and the version is null.
  */
 internal actual object SystemDefaultProvider : PlatformProvider {
     actual override val isJvm: Boolean = false
@@ -27,7 +29,18 @@ internal actual object SystemDefaultProvider : PlatformProvider {
     actual override val filePathSeparator: String
         get() = TODO("Not yet implemented on wasmJs: filesystem")
 
-    actual override fun osInfo(): OperatingSystem = TODO("Not yet implemented on wasmJs: environment")
+    actual override fun osInfo(): OperatingSystem {
+        if (!isNode) return OperatingSystem(OsFamily.Unknown, null)
+
+        val family = when (nodePlatform()) {
+            "linux" -> OsFamily.Linux
+            "darwin" -> OsFamily.MacOs
+            "win32" -> OsFamily.Windows
+            "android" -> OsFamily.Android
+            else -> OsFamily.Unknown
+        }
+        return OperatingSystem(family, nodeOsRelease())
+    }
 
     actual override fun getenv(key: String): String? = if (isNode) nodeGetenv(key) else null
 
@@ -72,6 +85,8 @@ internal actual object SystemDefaultProvider : PlatformProvider {
  */
 private fun isNodeJs(): Boolean = js("typeof process !== 'undefined' && process.release != null && process.release.name === 'node'")
 
+private fun nodePlatform(): String = js("process.platform")
+
 // only own, string-valued keys: inherited names such as `constructor` or `__proto__` are not environment variables, and
 // a replaced `process.env` can hold values of other types
 @Suppress("UNUSED_PARAMETER")
@@ -83,4 +98,12 @@ private fun nodeGetenv(key: String): String? = js(
 // the own, string-valued entries of process.env, flattened as [key0, value0, key1, value1, ...]
 private fun nodeEnvEntries(): JsArray<JsString> = js(
     "Object.entries(process.env).filter(([, v]) => typeof v === 'string').flat()",
+)
+
+// os.release() through the synchronous process.getBuiltinModule, which every supported Node.js version has; the type
+// check is defensive only. Null, not an error, when the host refuses the lookup (for example Deno without the
+// permission to read the OS release), because the version is optional.
+private fun nodeOsRelease(): String? = js(
+    "(() => { try { return typeof process.getBuiltinModule === 'function' ? " +
+        "process.getBuiltinModule('node:os').release() : null } catch (e) { return null } })()",
 )
