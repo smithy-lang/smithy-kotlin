@@ -269,6 +269,10 @@ public final class aws/smithy/kotlin/runtime/http/engine/internal/ManagedHttpCli
 	public static final fun manage (Laws/smithy/kotlin/runtime/http/engine/HttpClientEngine;)Laws/smithy/kotlin/runtime/http/engine/HttpClientEngine;
 }
 
+public final class aws/smithy/kotlin/runtime/http/engine/internal/ProxyConfigValidationKt {
+	public static final fun requireHttpProxyScheme (Laws/smithy/kotlin/runtime/http/engine/ProxyConfig;)V
+}
+
 public abstract class aws/smithy/kotlin/runtime/http/interceptors/CachingChecksumInterceptor : aws/smithy/kotlin/runtime/client/Interceptor {
 	public fun <init> ()V
 	public abstract fun applyChecksum (Laws/smithy/kotlin/runtime/client/ProtocolRequestInterceptorContext;Ljava/lang/String;)Laws/smithy/kotlin/runtime/http/request/HttpRequest;
@@ -574,6 +578,8 @@ public final class aws/smithy/kotlin/runtime/http/operation/HttpOperationContext
 	public final fun getOperationAttributes ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getOperationInput ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getOperationMetrics ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
+	public final fun getResolvedIdentity ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
+	public final fun getResolvedIdentityProvider ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getSdkInvocationId ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getSocketReadTimeout ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 }
