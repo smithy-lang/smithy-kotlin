@@ -5,11 +5,13 @@
 
 package aws.smithy.kotlin.runtime.http.engine.okhttp
 
+import aws.smithy.kotlin.runtime.ClientException
 import aws.smithy.kotlin.runtime.InternalApi
 import aws.smithy.kotlin.runtime.http.*
 import aws.smithy.kotlin.runtime.http.HttpCall
 import aws.smithy.kotlin.runtime.http.engine.ProxyConfig
 import aws.smithy.kotlin.runtime.http.engine.internal.HttpClientMetrics
+import aws.smithy.kotlin.runtime.http.engine.internal.requireHttpProxyScheme
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.http.response.HttpResponse
 import aws.smithy.kotlin.runtime.io.SdkBuffer
@@ -154,7 +156,8 @@ public class OkHttpProxyAuthenticator(
         // will require defining dedicated proxy auth configuration APIs that work
         // on a per/request basis (much like the okhttp interface we are implementing here...)
         val userInfo = when (val proxyConfig = selector.select(url)) {
-            is ProxyConfig.Http -> proxyConfig.url.userInfo
+            // Never send credentials belonging to a proxy URL that cannot be honored over a plaintext connection
+            is ProxyConfig.Http -> proxyConfig.url.userInfo.takeIf { proxyConfig.url.scheme.protocolName.lowercase() == "http" }
             else -> null
         } ?: return null
 
@@ -194,6 +197,13 @@ public class OkHttpProxySelector(
 
         return when (val proxyConfig = sdkSelector.select(url)) {
             is ProxyConfig.Http -> {
+                // Must not be an IllegalArgumentException, which OkHttp 5 treats as "no proxy", or an IOException,
+                // which OkHttp 5 retries indefinitely when thrown during route planning
+                try {
+                    proxyConfig.requireHttpProxyScheme()
+                } catch (ex: ClientException) {
+                    throw UnsupportedProxySchemeException(ex)
+                }
                 val okProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyConfig.url.host.toString(), proxyConfig.url.port))
                 return listOf(okProxy)
             }
@@ -243,11 +253,50 @@ public fun URI.toUrl(): Url {
     }
 }
 
+/**
+ * Carries a non-retryable [ClientException] for an unsupported proxy URL out of OkHttp's proxy selection.
+ * [UnsupportedProxySchemeInterceptor] rethrows it as the cause of an [IOException], which [mapOkHttpExceptions]
+ * unwraps. Without that interceptor (e.g. a user-built client using [OkHttpProxySelector]), OkHttp cancels the call and
+ * reports an [IOException] that carries this exception as its cause (OkHttp 5) or as a suppressed exception
+ * (OkHttp 4), which [mapOkHttpExceptions] also unwraps.
+ */
+@InternalApi
+public class UnsupportedProxySchemeException(override val cause: ClientException) : RuntimeException(cause.message, cause)
+
+/**
+ * Converts an [UnsupportedProxySchemeException] into an [IOException] so that OkHttp fails the call normally. OkHttp
+ * rethrows any other exception type on its dispatcher thread, which reaches the thread's uncaught exception handler.
+ * Must be installed as an application interceptor so that it runs outside OkHttp's retry handling.
+ */
+internal object UnsupportedProxySchemeInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): OkHttpResponse = try {
+        chain.proceed(chain.request())
+    } catch (ex: UnsupportedProxySchemeException) {
+        throw IOException(ex.message, ex)
+    }
+}
+
 @InternalApi
 public inline fun <T> mapOkHttpExceptions(block: () -> T): T = try {
     block()
 } catch (ex: IOException) {
+    ex.findUnsupportedProxySchemeException()?.let { throw it.cause }
     throw HttpException(ex, ex.errCode(), retryable = true) // All IOExceptions are retryable
+}
+
+/**
+ * Finds an [UnsupportedProxySchemeException] in this exception, its causes, or their suppressed exceptions. OkHttp may
+ * wrap or suppress the original exception when it retries routes.
+ */
+@InternalApi
+public fun Throwable.findUnsupportedProxySchemeException(): UnsupportedProxySchemeException? = findUnsupportedProxySchemeException(ancestors = emptySet())
+
+// ancestors guards against cause/suppressed cycles
+private fun Throwable.findUnsupportedProxySchemeException(ancestors: Set<Throwable>): UnsupportedProxySchemeException? {
+    if (this is UnsupportedProxySchemeException) return this
+    if (this in ancestors) return null
+    val path = ancestors + this
+    return (listOfNotNull(cause) + suppressed).firstNotNullOfOrNull { it.findUnsupportedProxySchemeException(path) }
 }
 
 @InternalApi
