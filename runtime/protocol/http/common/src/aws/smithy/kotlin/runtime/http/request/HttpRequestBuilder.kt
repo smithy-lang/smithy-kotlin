@@ -5,7 +5,6 @@
 package aws.smithy.kotlin.runtime.http.request
 
 import aws.smithy.kotlin.runtime.InternalApi
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.http.*
 import aws.smithy.kotlin.runtime.io.*
 import aws.smithy.kotlin.runtime.net.url.Url
@@ -89,23 +88,6 @@ public inline fun HttpRequestBuilder.headers(block: HeadersBuilder.() -> Unit) {
  * Add a single header. This will append to any existing headers with the same name.
  */
 public fun HttpRequestBuilder.header(name: String, value: String): Unit = headers.append(name, value)
-
-/**
- * Dump a debug description of the request
- *
- * @param dumpBody Flag controlling whether to also dump the body out. If true the body will be consumed and
- * replaced.
- */
-@Deprecated(
-    "Use the overload that accepts context parameter",
-    ReplaceWith("dumpRequest(request, context, dumpBody)"),
-)
-@PlannedRemoval(major = 1, minor = 8)
-@InternalApi
-public suspend fun dumpRequest(
-    request: HttpRequestBuilder,
-    dumpBody: Boolean,
-): String = dumpRequest(request, ExecutionContext(), dumpBody)
 
 /**
  * Dump a debug description of the request

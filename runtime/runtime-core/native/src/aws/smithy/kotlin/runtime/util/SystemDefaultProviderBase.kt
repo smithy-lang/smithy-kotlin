@@ -4,9 +4,10 @@
  */
 package aws.smithy.kotlin.runtime.util
 
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.io.IOException
+import aws.smithy.kotlin.runtime.io.internal.SdkDispatchers
 import kotlinx.cinterop.*
+import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import platform.posix.*
@@ -15,19 +16,22 @@ import platform.posix.*
 public abstract class SystemDefaultProviderBase : PlatformProvider {
     override fun getenv(key: String): String? = platform.posix.getenv(key)?.toKString()
 
-    @OptIn(PlannedRemoval::class)
-    @Deprecated("Use readOrNull() instead", replaceWith = ReplaceWith("readOrNull(path, readAll = true)"))
-    override suspend fun readFileOrNull(path: String): ByteArray? = readOrNull(path, readAll = true, mustExist = false)
+    // Catches Exception rather than IOException because kotlinx-io and okio throw their own IOException types on Native
+    override suspend fun readFileOrNull(path: String): ByteArray? = withContext(SdkDispatchers.IO) {
+        try {
+            readSystemFile(path)
+        } catch (_: Exception) {
+            null
+        }
+    }
 
-    @OptIn(PlannedRemoval::class)
-    @Deprecated("Use write() instead", replaceWith = ReplaceWith("write(path, data, WriteType.OVERWRITE)"))
-    override suspend fun writeFile(path: String, data: ByteArray): Unit = write(path, data, WriteType.OVERWRITE)
-
-    @OptIn(PlannedRemoval::class)
-    @Deprecated("Use exists() instead", replaceWith = ReplaceWith("exists(path)"))
-    override fun fileExists(path: String): Boolean = exists(path)
-
-    override fun write(path: String, data: ByteArray, writeType: WriteType, mustExist: Boolean, permissions: String?) {
+    override suspend fun writeFile(
+        path: String,
+        data: ByteArray,
+        writeType: WriteType,
+        mustExist: Boolean,
+        permissions: String?,
+    ): Unit = withContext(SdkDispatchers.IO) {
         val exists = SystemFileSystem.exists(Path(path))
         if (mustExist && !exists) throw IOException("$path does not exist and mustExist is set to true")
 

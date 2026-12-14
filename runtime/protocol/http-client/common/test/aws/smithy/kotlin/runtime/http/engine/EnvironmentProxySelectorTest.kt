@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 data class TestPlatformEnvironmentProvider(
     private val env: Map<String, String> = emptyMap(),
@@ -149,6 +150,22 @@ class EnvironmentProxySelectorTest {
                 expectedError,
                 message = "[idx=$idx] unexpected error message ${exception.message}",
             )
+        }
+    }
+
+    @Test
+    fun testUnsupportedProxySchemeFromEnvironment() {
+        listOf("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY").forEach { envVar ->
+            val testProvider = TestPlatformEnvironmentProvider(env = mapOf(envVar to "https://alice:s3cret@test.proxy.aws:8443"))
+            val selector = EnvironmentProxySelector(testProvider)
+            val exception = assertFailsWith<ClientException>(envVar) {
+                selector.select(Url.parse("https://aws.amazon.com"))
+            }
+
+            val message = exception.message!!
+            assertContains(message, "environment variable $envVar")
+            assertContains(message, "`https`")
+            assertFalse("s3cret" in message, message)
         }
     }
 }

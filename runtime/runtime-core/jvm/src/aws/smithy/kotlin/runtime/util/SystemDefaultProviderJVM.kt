@@ -5,7 +5,8 @@
 
 package aws.smithy.kotlin.runtime.util
 
-import aws.smithy.kotlin.runtime.PlannedRemoval
+import aws.smithy.kotlin.runtime.io.internal.SdkDispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -31,29 +32,26 @@ internal actual object SystemDefaultProvider : PlatformProvider {
     actual override fun osInfo(): OperatingSystem = getOsInfo()
 
     /**
-     * Read the contents of a file as a [String] or return null on any IO error.
+     * Read the contents of a file or return null on any IO error.
      *
      * @param path fully qualified path encoded specifically to the target platform's filesystem.
      * @return contents of file or null if error (file does not exist, etc.)
      */
-    @OptIn(PlannedRemoval::class)
-    @Deprecated("Use readOrNull() instead", replaceWith = ReplaceWith("readOrNull(path, readAll = true)"))
-    actual override suspend fun readFileOrNull(path: String): ByteArray? = readOrNull(path, readAll = true, mustExist = false)
+    actual override suspend fun readFileOrNull(path: String): ByteArray? = withContext(SdkDispatchers.IO) {
+        try {
+            readSystemFile(path)
+        } catch (_: IOException) {
+            null
+        }
+    }
 
-    @OptIn(PlannedRemoval::class)
-    @Deprecated("Use write() instead", replaceWith = ReplaceWith("write(path, data, WriteType.OVERWRITE)"))
-    actual override suspend fun writeFile(path: String, data: ByteArray): Unit = write(path, data, WriteType.OVERWRITE)
-
-    @OptIn(PlannedRemoval::class)
-    @Deprecated("Use exists() instead", replaceWith = ReplaceWith("exists(path)"))
-    actual override fun fileExists(path: String): Boolean = exists(path)
-    actual override fun write(
+    actual override suspend fun writeFile(
         path: String,
         data: ByteArray,
         writeType: WriteType,
         mustExist: Boolean,
         permissions: String?,
-    ) {
+    ): Unit = withContext(SdkDispatchers.IO) {
         val file = File(path)
         val creating = !file.exists()
         if (creating && mustExist) throw IOException("$path does not exist and mustExist is set to true")
@@ -85,10 +83,8 @@ internal actual object SystemDefaultProvider : PlatformProvider {
         }
     }
 
-    @Suppress("DEPRECATION")
     public suspend fun readFileOrNull(path: Path): ByteArray? = readFileOrNull(path.toAbsolutePath().toString())
 
-    @Suppress("DEPRECATION")
     public suspend fun readFileOrNull(file: File): ByteArray? = readFileOrNull(file.absolutePath)
 
     actual override fun getAllProperties(): Map<String, String> = System
