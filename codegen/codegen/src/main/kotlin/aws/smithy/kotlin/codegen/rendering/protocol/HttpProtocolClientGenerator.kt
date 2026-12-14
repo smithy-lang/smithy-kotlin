@@ -124,8 +124,7 @@ open class HttpProtocolClientGenerator(
                     "#T(#S)" to arrayOf(RuntimeTypes.Auth.Identity.AuthSchemeId, it.authSchemeId)
                 }
 
-                // Add the default scheme only when config does not supply one. Unlike getOrPut, this leaves no result
-                // to discard (which the unused-return-value checker reports). The handler's code stays a block body.
+                // Add the default scheme only when config does not supply one
                 withBlock("if ($format !in this) {", "}", *args) {
                     withBlock("this[$format] = run {", "}", *args) {
                         it.instantiateAuthSchemeExpr(ctx, this)
