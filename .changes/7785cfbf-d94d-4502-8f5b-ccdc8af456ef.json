@@ -1,0 +1,6 @@
+{
+    "id": "7785cfbf-d94d-4502-8f5b-ccdc8af456ef",
+    "type": "misc",
+    "description": "⚠ **IMPORTANT**: Publish only the [reduced-size JVM JARs](https://github.com/smithy-lang/smithy-kotlin/discussions/1522). The default JAR for each artifact is now the reduced JAR, and the `optimized` classifier is no longer published. Remove the `optimized` classifier from any dependencies that use it.",
+    "requiresMinorVersionBump": true
+}
