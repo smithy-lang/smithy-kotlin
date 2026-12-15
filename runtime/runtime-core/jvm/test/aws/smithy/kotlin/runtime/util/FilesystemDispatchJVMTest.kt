@@ -101,8 +101,15 @@ class FilesystemDispatchJVMTest {
         if (blocked) {
             // Unblock the stuck thread by opening the other end ourselves
             rescued.set(true)
-            thread(isDaemon = true) { runCatching { otherEnd(fifo) } }
+            val rescuer = thread(isDaemon = true) {
+                try {
+                    otherEnd(fifo)
+                } catch (_: Throwable) {
+                    // best effort: only unblocks the stuck thread
+                }
+            }
             loop.join(10_000)
+            rescuer.join(10_000)
         }
         fifo.delete()
         Files.delete(dir)
