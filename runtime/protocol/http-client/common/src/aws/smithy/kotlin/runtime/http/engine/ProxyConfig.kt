@@ -18,7 +18,10 @@ public sealed class ProxyConfig {
     public object Direct : ProxyConfig()
 
     /**
-     * HTTP based proxy (with or without user/password auth)
+     * HTTP based proxy (with or without user/password auth). The built-in engines currently connect to the proxy
+     * itself only in plaintext, so [url] must use the `http` scheme. Requests to HTTPS endpoints are tunneled through
+     * the proxy with `CONNECT` and remain encrypted end to end. The built-in engines fail requests whose selected
+     * proxy URL uses any other scheme (such as `https`).
      */
     public data class Http(public val url: Url) : ProxyConfig() {
         public constructor(url: String) : this(Url.parse(url))
