@@ -4,4 +4,9 @@
  */
 package aws.smithy.kotlin.runtime.hashing
 
-public actual fun ecdsaSecp256r1(key: ByteArray, message: ByteArray): ByteArray = TODO("Not yet implemented on wasmJs: hashing")
+import aws.smithy.kotlin.runtime.hashing.pure.pureEcdsaSecp256r1
+
+/**
+ * ECDSA on the SECP256R1 curve.
+ */
+public actual fun ecdsaSecp256r1(key: ByteArray, message: ByteArray): ByteArray = pureEcdsaSecp256r1(key, message)
