@@ -5,10 +5,15 @@
 package aws.smithy.kotlin.runtime.hashing
 
 import aws.smithy.kotlin.runtime.InternalApi
+import aws.smithy.kotlin.runtime.hashing.pure.pureSha1
 
+/**
+ * Implementation of SHA-1 (Secure Hash Algorithm 1) hash function. See: https://csrc.nist.gov/projects/hash-functions
+ */
 @InternalApi
 public actual class Sha1 actual constructor() : Sha1Base() {
-    actual override fun update(input: ByteArray, offset: Int, length: Int): Unit = TODO("Not yet implemented on wasmJs: hashing")
-    actual override fun digest(): ByteArray = TODO("Not yet implemented on wasmJs: hashing")
-    actual override fun reset(): Unit = TODO("Not yet implemented on wasmJs: hashing")
+    private val delegate = pureSha1()
+    actual override fun update(input: ByteArray, offset: Int, length: Int): Unit = delegate.update(input, offset, length)
+    actual override fun digest(): ByteArray = delegate.digest()
+    actual override fun reset(): Unit = delegate.reset()
 }
