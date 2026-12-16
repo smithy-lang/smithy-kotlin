@@ -47,6 +47,7 @@ public final class aws/smithy/kotlin/runtime/http/engine/okhttp/OkHttpCall : aws
 public final class aws/smithy/kotlin/runtime/http/engine/okhttp/OkHttpDns : okhttp3/Dns {
 	public fun <init> (Laws/smithy/kotlin/runtime/net/HostResolver;)V
 	public fun lookup (Ljava/lang/String;)Ljava/util/List;
+	public fun newCall (Lokhttp3/Dns$Request;)Lokhttp3/Dns$Call;
 }
 
 public final class aws/smithy/kotlin/runtime/http/engine/okhttp/OkHttpEngine : aws/smithy/kotlin/runtime/http/engine/HttpClientEngineBase {
@@ -74,6 +75,8 @@ public final class aws/smithy/kotlin/runtime/http/engine/okhttp/OkHttpEngineConf
 	public final fun getHostnameVerifier ()Ljavax/net/ssl/HostnameVerifier;
 	public final fun getKeyManager ()Ljavax/net/ssl/KeyManager;
 	public final fun getMaxConcurrencyPerHost-pVg5ArA ()I
+	public final fun getMaxIdleConnections-pVg5ArA ()I
+	public final fun getPingInterval-FghU774 ()Lkotlin/time/Duration;
 	public final fun getRetryOnConnectionFailure ()Z
 	public final fun getTrustManager ()Ljavax/net/ssl/X509TrustManager;
 	public final fun setKeyManager (Ljavax/net/ssl/KeyManager;)V
@@ -89,6 +92,8 @@ public final class aws/smithy/kotlin/runtime/http/engine/okhttp/OkHttpEngineConf
 	public final fun getHostnameVerifier ()Ljavax/net/ssl/HostnameVerifier;
 	public final fun getKeyManager ()Ljavax/net/ssl/KeyManager;
 	public final fun getMaxConcurrencyPerHost-0hXNFcg ()Lkotlin/UInt;
+	public final fun getMaxIdleConnections-0hXNFcg ()Lkotlin/UInt;
+	public final fun getPingInterval-FghU774 ()Lkotlin/time/Duration;
 	public final fun getRetryOnConnectionFailure ()Z
 	public fun getTelemetryProvider ()Laws/smithy/kotlin/runtime/telemetry/TelemetryProvider;
 	public final fun getTrustManager ()Ljavax/net/ssl/X509TrustManager;
@@ -98,6 +103,8 @@ public final class aws/smithy/kotlin/runtime/http/engine/okhttp/OkHttpEngineConf
 	public final fun setHostnameVerifier (Ljavax/net/ssl/HostnameVerifier;)V
 	public final fun setKeyManager (Ljavax/net/ssl/KeyManager;)V
 	public final fun setMaxConcurrencyPerHost-ExVfyTY (Lkotlin/UInt;)V
+	public final fun setMaxIdleConnections-ExVfyTY (Lkotlin/UInt;)V
+	public final fun setPingInterval-BwNAW2A (Lkotlin/time/Duration;)V
 	public fun setTelemetryProvider (Laws/smithy/kotlin/runtime/telemetry/TelemetryProvider;)V
 	public final fun setTrustManager (Ljavax/net/ssl/X509TrustManager;)V
 }
@@ -139,6 +146,7 @@ public final class aws/smithy/kotlin/runtime/http/engine/okhttp/OkHttpProxySelec
 
 public final class aws/smithy/kotlin/runtime/http/engine/okhttp/OkHttpUtilsKt {
 	public static final fun errCode (Ljava/lang/Exception;)Laws/smithy/kotlin/runtime/http/HttpErrorCode;
+	public static final fun findUnsupportedProxySchemeException (Ljava/lang/Throwable;)Laws/smithy/kotlin/runtime/http/engine/okhttp/UnsupportedProxySchemeException;
 	public static final fun mapOkHttpExceptions (Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 	public static final fun toOkHttpHeaders (Laws/smithy/kotlin/runtime/http/Headers;)Lokhttp3/Headers;
 	public static final fun toOkHttpRequest (Laws/smithy/kotlin/runtime/http/request/HttpRequest;Laws/smithy/kotlin/runtime/operation/ExecutionContext;Lkotlin/coroutines/CoroutineContext;Laws/smithy/kotlin/runtime/http/engine/internal/HttpClientMetrics;)Lokhttp3/Request;
@@ -153,5 +161,11 @@ public final class aws/smithy/kotlin/runtime/http/engine/okhttp/StreamingRequest
 	public fun isDuplex ()Z
 	public fun isOneShot ()Z
 	public fun writeTo (Lokio/BufferedSink;)V
+}
+
+public final class aws/smithy/kotlin/runtime/http/engine/okhttp/UnsupportedProxySchemeException : java/lang/RuntimeException {
+	public fun <init> (Laws/smithy/kotlin/runtime/ClientException;)V
+	public fun getCause ()Laws/smithy/kotlin/runtime/ClientException;
+	public synthetic fun getCause ()Ljava/lang/Throwable;
 }
 

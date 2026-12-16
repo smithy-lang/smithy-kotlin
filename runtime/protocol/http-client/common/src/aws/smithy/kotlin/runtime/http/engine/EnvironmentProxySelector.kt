@@ -6,6 +6,7 @@
 package aws.smithy.kotlin.runtime.http.engine
 
 import aws.smithy.kotlin.runtime.ClientException
+import aws.smithy.kotlin.runtime.http.engine.internal.requireHttpProxyScheme
 import aws.smithy.kotlin.runtime.net.Host
 import aws.smithy.kotlin.runtime.net.Scheme
 import aws.smithy.kotlin.runtime.net.url.Url
@@ -90,7 +91,14 @@ private fun resolveProxyByEnvironment(provider: EnvironmentProvider, scheme: Sch
                     val parsed = """$envVar="$proxyUrlString""""
                     throw ClientException("Could not parse $parsed into a valid proxy URL", e)
                 }
-                ProxyConfig.Http(url)
+                ProxyConfig.Http(url).also { proxyConfig ->
+                    try {
+                        proxyConfig.requireHttpProxyScheme()
+                    } catch (e: ClientException) {
+                        // Name the variable but not its value, which may contain proxy credentials
+                        throw ClientException("Invalid proxy URL in environment variable $envVar: ${e.message}", e)
+                    }
+                }
             }
         }
 

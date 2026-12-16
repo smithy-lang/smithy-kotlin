@@ -169,8 +169,8 @@ public class UrlPath private constructor(
                         ".." -> {
                             remove()
                             check(hasPrevious()) { "Cannot normalize because \"..\" has no parent" }
-                            previous()
-                            remove()
+                            // Step back onto the parent segment and remove it
+                            previous().let { remove() }
                         }
                     }
                 }

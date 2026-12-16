@@ -33,9 +33,10 @@ public actual class RandomTempFile actual constructor(
     private fun writeFile() {
         val file = fopen(path, "wb") ?: error("Failed to create temp file: $path")
         try {
-            data.usePinned { pinned ->
+            val written = data.usePinned { pinned ->
                 fwrite(pinned.addressOf(0), 1u, data.size.toULong(), file)
             }
+            check(written == data.size.toULong()) { "Failed to write temp file: $path" }
         } finally {
             fclose(file)
         }
