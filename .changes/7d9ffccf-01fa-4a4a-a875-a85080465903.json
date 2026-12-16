@@ -1,0 +1,5 @@
+{
+    "id": "7d9ffccf-01fa-4a4a-a875-a85080465903",
+    "type": "bugfix",
+    "description": "Fix `CrtHttpEngine` failing response body reads with a false `SOCKET_TIMEOUT` when the body is read from a coroutine that uses virtual time, such as `runTest`"
+}
