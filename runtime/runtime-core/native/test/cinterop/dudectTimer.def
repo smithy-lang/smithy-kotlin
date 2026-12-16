@@ -1,0 +1,76 @@
+package = aws.smithy.kotlin.runtime.hashing.pure.timer
+---
+#include <stdint.h>
+#include <time.h>
+#if defined(__x86_64__)
+#include <cpuid.h>
+#endif
+
+// Serialized timer for DudectTimingTest. x86-64 reads the TSC: the start read waits for earlier instructions
+// (lfence; rdtsc), and the end read waits for the timed code to finish (rdtscp, or lfence; rdtsc where a hypervisor
+// hides rdtscp) and keeps later instructions from starting early (lfence). arm64 reads the virtual counter behind an
+// instruction barrier.
+
+static inline uint64_t dudect_timer_start(void) {
+#if defined(__x86_64__)
+    uint32_t lo, hi;
+    __asm__ volatile("lfence\n\trdtsc" : "=a"(lo), "=d"(hi) : : "memory");
+    return ((uint64_t)hi << 32) | lo;
+#elif defined(__aarch64__)
+    uint64_t t;
+    __asm__ volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(t) : : "memory");
+    return t;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+#endif
+}
+
+static inline uint64_t dudect_timer_end(void) {
+#if defined(__x86_64__)
+    uint32_t lo, hi, aux;
+    __asm__ volatile("rdtscp\n\tlfence" : "=a"(lo), "=d"(hi), "=c"(aux) : : "memory");
+    return ((uint64_t)hi << 32) | lo;
+#elif defined(__aarch64__)
+    uint64_t t;
+    __asm__ volatile("isb\n\tmrs %0, cntvct_el0\n\tisb" : "=r"(t) : : "memory");
+    return t;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+#endif
+}
+
+static inline uint64_t dudect_timer_end_no_rdtscp(void) {
+#if defined(__x86_64__)
+    uint32_t lo, hi;
+    __asm__ volatile("lfence\n\trdtsc\n\tlfence" : "=a"(lo), "=d"(hi) : : "memory");
+    return ((uint64_t)hi << 32) | lo;
+#else
+    return dudect_timer_end();
+#endif
+}
+
+// 1 if the CPU has rdtscp (CPUID 0x80000001, EDX bit 27). Always 1 off x86-64, where dudect_timer_end doesn't use it.
+static inline int dudect_has_rdtscp(void) {
+#if defined(__x86_64__)
+    unsigned int a, b, c, d;
+    if (!__get_cpuid(0x80000001, &a, &b, &c, &d)) return 0;
+    return (d >> 27) & 1;
+#else
+    return 1;
+#endif
+}
+
+// 1 on an x86-64 CPU whose CPUID vendor is GenuineIntel
+static inline int dudect_cpu_is_intel_x86(void) {
+#if defined(__x86_64__)
+    unsigned int a, b, c, d;
+    if (!__get_cpuid(0, &a, &b, &c, &d)) return 0;
+    return b == 0x756e6547 && d == 0x49656e69 && c == 0x6c65746e; // "Genu" "ineI" "ntel"
+#else
+    return 0;
+#endif
+}

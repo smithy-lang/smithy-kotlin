@@ -61,6 +61,16 @@ kotlin {
         }
     }
 
+    if (NATIVE_ENABLED) {
+        targets.withType<KotlinNativeTarget> {
+            // Serialized timer for DudectTimingTest. Built for every native test compilation, with or without -Pdudect,
+            // because the test sources always compile DudectTimingTest even when the test filter skips it.
+            compilations["test"].cinterops.create("dudectTimer") {
+                definitionFile.set(file("$projectDir/native/test/cinterop/dudectTimer.def"))
+            }
+        }
+    }
+
     if (NATIVE_ENABLED && !HostManager.hostIsMingw) {
         targets.withType<KotlinNativeTarget> {
             compilations["main"].cinterops {
