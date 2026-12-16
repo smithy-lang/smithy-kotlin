@@ -58,28 +58,6 @@ class StandardRetryPolicyTest {
     }
 
     @Test
-    fun testModeledThrottlingServiceExceptionWhenErrorTypeTakesPrecedence() {
-        val policy = object : StandardRetryPolicy() {
-            override val throttlingOverridesErrorType = false
-        }
-
-        val expected = mapOf(
-            ServiceException.ErrorType.Client to RetryErrorType.ClientSide,
-            ServiceException.ErrorType.Server to RetryErrorType.ServerSide,
-            ServiceException.ErrorType.Unknown to RetryErrorType.Throttling,
-        )
-
-        expected.forEach { (errorType, retryErrorType) ->
-            val ex = ServiceException()
-            ex.sdkErrorMetadata.attributes[ErrorMetadata.Retryable] = true
-            ex.sdkErrorMetadata.attributes[ErrorMetadata.ThrottlingError] = true
-            ex.sdkErrorMetadata.attributes[ServiceErrorMetadata.ErrorType] = errorType
-            val result = policy.evaluate(Result.failure(ex))
-            assertEquals(RetryDirective.RetryError(retryErrorType), result, "Unexpected result for $errorType")
-        }
-    }
-
-    @Test
     fun testRetryableClientException() {
         val ex = ClientException()
         ex.sdkErrorMetadata.attributes[ErrorMetadata.Retryable] = true

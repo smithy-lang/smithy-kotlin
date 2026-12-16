@@ -63,12 +63,20 @@ public class RetryStrategyClientConfigImpl private constructor(
             { config.toBuilderApplicator() },
         )
 
-        override var retryStrategy: RetryStrategy? by retryStrategyProperty::instance
+        // Whether the most recent strategy choice (an assigned instance or a factory) is adaptive
+        private var adaptiveChosen = false
+
+        override var retryStrategy: RetryStrategy?
+            get() = retryStrategyProperty.instance
+            set(value) {
+                retryStrategyProperty.instance = value
+                adaptiveChosen = value is AdaptiveRetryStrategy
+            }
 
         override fun retryStrategy(block: StandardRetryStrategy.Config.Builder.() -> Unit) {
-            // An already-set adaptive strategy stays adaptive when configured with this block
-            when (retryStrategyProperty.instance) {
-                is AdaptiveRetryStrategy -> retryStrategyProperty.dsl(AdaptiveRetryStrategy, block)
+            // An adaptive choice stays adaptive when configured with this block
+            when {
+                adaptiveChosen -> retryStrategyProperty.dsl(AdaptiveRetryStrategy, block)
                 else -> retryStrategyProperty.dsl(StandardRetryStrategy, block)
             }
         }
@@ -78,6 +86,7 @@ public class RetryStrategyClientConfigImpl private constructor(
             block: B.() -> Unit,
         ) {
             retryStrategyProperty.dsl(factory, block)
+            adaptiveChosen = factory === AdaptiveRetryStrategy
         }
 
         @InternalApi
