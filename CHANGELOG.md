@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.20] - 12/16/2026
+
+### Fixes
+* Fix `CrtHttpEngine` failing response body reads with a false `SOCKET_TIMEOUT` when the body is read from a coroutine that uses virtual time, such as `runTest`
+* Write primitive values as text in the XML map serializer, which previously wrote an empty tag for them
+
 ## [1.7.19] - 12/09/2026
 
 ### Fixes
