@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 
 class BigIntegerTest {
     @Test
@@ -21,6 +22,19 @@ class BigIntegerTest {
     @Test
     fun testBadBigInteger() {
         assertFails { BigInteger("1234567890foo1234567890") }
+    }
+
+    @Test
+    fun testSignedBigInteger() {
+        assertEquals("123", BigInteger("+123").toString())
+        assertEquals("-123", BigInteger("-123").toString())
+    }
+
+    @Test
+    fun testNonIntegerNotationRejected() {
+        listOf("", "+", "-", "1.0", "1.", "1e3", "1E+3", "+1e2", "1.5e1", "10e-1", "1e2000", " 1", "1 ").forEach {
+            assertFailsWith<NumberFormatException>("Expected \"$it\" to be rejected") { BigInteger(it) }
+        }
     }
 
     @Test

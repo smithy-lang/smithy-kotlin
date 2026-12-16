@@ -1,0 +1,5 @@
+{
+    "id": "10f47bab-3823-44b5-b2ed-68b1eea03eb4",
+    "type": "bugfix",
+    "description": "On Kotlin/Native, `BigDecimal(String)` now throws `NumberFormatException` for malformed input such as `e5`, `1e5e5`, and `1.2.3`, as it does on Kotlin/JVM"
+}
