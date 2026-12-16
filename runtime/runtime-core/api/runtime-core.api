@@ -1796,6 +1796,7 @@ public final class aws/smithy/kotlin/runtime/retries/AdaptiveRetryStrategy$Confi
 	public static final field Companion Laws/smithy/kotlin/runtime/retries/AdaptiveRetryStrategy$Config$Companion;
 	public fun <init> (Laws/smithy/kotlin/runtime/retries/AdaptiveRetryStrategy$Config$Builder;)V
 	public final fun getRateLimiter ()Laws/smithy/kotlin/runtime/retries/delay/RateLimiter;
+	public fun toBuilderApplicator ()Lkotlin/jvm/functions/Function1;
 }
 
 public final class aws/smithy/kotlin/runtime/retries/AdaptiveRetryStrategy$Config$Builder : aws/smithy/kotlin/runtime/retries/StandardRetryStrategy$Config$Builder {

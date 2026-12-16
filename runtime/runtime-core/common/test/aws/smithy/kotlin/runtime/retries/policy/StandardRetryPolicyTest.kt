@@ -45,6 +45,19 @@ class StandardRetryPolicyTest {
     }
 
     @Test
+    fun testModeledThrottlingServiceException() {
+        // A modeled @retryable(throttling = true) error is retried as throttling, whatever its error type
+        listOf(ServiceException.ErrorType.Client, ServiceException.ErrorType.Server).forEach { errorType ->
+            val ex = ServiceException()
+            ex.sdkErrorMetadata.attributes[ErrorMetadata.Retryable] = true
+            ex.sdkErrorMetadata.attributes[ErrorMetadata.ThrottlingError] = true
+            ex.sdkErrorMetadata.attributes[ServiceErrorMetadata.ErrorType] = errorType
+            val result = test(ex)
+            assertEquals(RetryDirective.RetryError(RetryErrorType.Throttling), result, "Unexpected result for $errorType")
+        }
+    }
+
+    @Test
     fun testRetryableClientException() {
         val ex = ClientException()
         ex.sdkErrorMetadata.attributes[ErrorMetadata.Retryable] = true
