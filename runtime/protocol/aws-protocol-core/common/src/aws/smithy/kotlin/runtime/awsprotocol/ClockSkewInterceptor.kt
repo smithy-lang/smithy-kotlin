@@ -7,8 +7,11 @@ package aws.smithy.kotlin.runtime.awsprotocol
 import aws.smithy.kotlin.runtime.ErrorMetadata
 import aws.smithy.kotlin.runtime.SdkBaseException
 import aws.smithy.kotlin.runtime.ServiceErrorMetadata
+import aws.smithy.kotlin.runtime.auth.awssigning.AwsSigningAttributes
 import aws.smithy.kotlin.runtime.client.ProtocolRequestInterceptorContext
+import aws.smithy.kotlin.runtime.client.ProtocolResponseInterceptorContext
 import aws.smithy.kotlin.runtime.client.ResponseInterceptorContext
+import aws.smithy.kotlin.runtime.collections.AttributeKey
 import aws.smithy.kotlin.runtime.collections.get
 import aws.smithy.kotlin.runtime.http.interceptors.HttpInterceptor
 import aws.smithy.kotlin.runtime.http.operation.HttpOperationContext
@@ -37,93 +40,139 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
 
     public companion object {
         /**
-         * How much must the clock be skewed before attempting correction
+         * A clock-skew error is eligible for retry only when the response candidate exceeds this magnitude.
          */
         public val CLOCK_SKEW_THRESHOLD: Duration = 4.minutes
 
         /**
-         * Determine whether the client's clock is skewed relative to the server.
-         * @return true if the service's response represents a definite clock skew error
-         * OR a *possible* clock skew error AND the skew exists. false otherwise.
-         * @param errorCode the server's error code
-         * @param serverTime the server's time
+         * The longest request duration for which a skew measurement is trusted.
          */
-        internal fun Instant.isSkewed(serverTime: Instant, errorCode: String): Boolean = CLOCK_SKEW_ERROR_CODES.contains(errorCode) || (POSSIBLE_CLOCK_SKEW_ERROR_CODES.contains(errorCode) && until(serverTime).absoluteValue >= CLOCK_SKEW_THRESHOLD)
+        internal val MAXIMUM_TRUSTED_REQUEST_DURATION: Duration = 15.minutes
 
-        // Errors definitely caused by clock skew
-        private val CLOCK_SKEW_ERROR_CODES = listOf(
+        /**
+         * Determine whether the service error is retryable due to clock skew.
+         *
+         * @return true if [errorCode] is a clock skew error and this duration exceeds [CLOCK_SKEW_THRESHOLD].
+         * @param errorCode the server's error code
+         */
+        internal fun Duration.isRetryableClockSkew(errorCode: String): Boolean = errorCode in CLOCK_SKEW_ERROR_CODES && absoluteValue > CLOCK_SKEW_THRESHOLD
+
+        private val CLOCK_SKEW_ERROR_CODES = setOf(
+            "InvalidSignatureException",
+            "SignatureDoesNotMatch",
+            "AuthFailure",
             "RequestTimeTooSkewed",
+            "AccessDeniedException",
             "RequestExpired",
             "RequestInTheFuture",
         )
 
-        // Errors possibly caused by clock skew
-        private val POSSIBLE_CLOCK_SKEW_ERROR_CODES = listOf(
-            "InvalidSignatureException",
-            "SignatureDoesNotMatch",
-            "AuthFailure",
-        )
+        private val AttemptClockSkew: AttributeKey<Duration> =
+            AttributeKey("aws.smithy.kotlin#AttemptClockSkew")
     }
 
-    // Clock skew to be applied to all requests
-    private val _currentSkew: AtomicRef<Duration?> = atomic(null)
+    // Clock skew shared by all operations on this client.
+    private val _currentSkew: AtomicRef<Duration> = atomic(Duration.ZERO)
 
     /**
-     * Apply the previously-computed skew, if it's set, to the execution context before signing
+     * Seed this operation's skew from the client skew before entering the retry loop.
      */
-    public override suspend fun modifyBeforeSigning(context: ProtocolRequestInterceptorContext<Any, HttpRequest>): HttpRequest {
+    public override suspend fun modifyBeforeRetryLoop(context: ProtocolRequestInterceptorContext<Any, HttpRequest>): HttpRequest {
         val logger = coroutineContext.logger<ClockSkewInterceptor>()
 
         val skew = _currentSkew.value
-        skew?.let {
-            logger.info { "applying clock skew $skew to client" }
-            context.executionContext[HttpOperationContext.ClockSkew] = skew
+        context.executionContext[HttpOperationContext.ClockSkew] = skew
+        if (skew != Duration.ZERO) {
+            logger.info { "applying clock skew $skew to operation" }
         }
-
-        context.executionContext[HttpOperationContext.ClockSkewApproximateSigningTime] = clock.now()
 
         return context.protocolRequest
     }
 
     /**
-     * After receiving a response, check if the client clock is skewed and apply a correction if necessary.
+     * Clear the response-derived candidate before each attempt.
      */
-    public override suspend fun modifyBeforeAttemptCompletion(context: ResponseInterceptorContext<Any, Any, HttpRequest, HttpResponse?>): Result<Any> {
-        val logger = coroutineContext.logger<ClockSkewInterceptor>()
+    public override fun readBeforeAttempt(context: ProtocolRequestInterceptorContext<Any, HttpRequest>) {
+        context.executionContext.remove(AttemptClockSkew)
+    }
 
-        val serverTime = context.protocolResponse?.header("Date")?.let {
+    /**
+     * Publish a clock which always combines raw local time with this operation's current skew.
+     */
+    public override suspend fun modifyBeforeSigning(context: ProtocolRequestInterceptorContext<Any, HttpRequest>): HttpRequest {
+        val executionContext = context.executionContext
+        if (executionContext.getOrNull(AwsSigningAttributes.SigningClock) == null) {
+            executionContext[AwsSigningAttributes.SigningClock] = object : Clock {
+                override fun now(): Instant = clock.now() + (executionContext.getOrNull(HttpOperationContext.ClockSkew) ?: Duration.ZERO)
+            }
+        }
+
+        return context.protocolRequest
+    }
+
+    /**
+     * Calculate and store a skew candidate after response headers are available.
+     */
+    public override suspend fun modifyBeforeDeserialization(
+        context: ProtocolResponseInterceptorContext<Any, HttpRequest, HttpResponse>,
+    ): HttpResponse {
+        val logger = coroutineContext.logger<ClockSkewInterceptor>()
+        val response = context.protocolResponse
+
+        if (response.headers.contains("Age")) {
+            logger.debug { "service response contained an \"Age\" header, skipping skew calculation" }
+            return response
+        }
+
+        val serverTime = response.header("Date")?.let {
             try {
                 Instant.fromRfc5322(it)
             } catch (e: ParseException) {
                 logger.debug(e) { "Error while parsing \"Date\" header from service response" }
                 logger.warn { "Service returned malformed \"Date\" header value \"$it\", skipping skew calculation" }
-                return context.response
+                return response
             }
         } ?: run {
             logger.debug { "service did not return \"Date\" header, skipping skew calculation" }
-            return context.response
+            return response
         }
 
-        val clientTime = context.protocolRequest.headers["Date"]?.let {
-            Instant.fromRfc5322(it)
-        } ?: context.protocolRequest.headers["x-amz-date"]?.let {
-            Instant.fromIso8601(it)
-        } ?: context.executionContext[HttpOperationContext.ClockSkewApproximateSigningTime]
+        val call = context.executionContext
+            .getOrNull(HttpOperationContext.HttpCallList)
+            ?.lastOrNull()
+            ?: run {
+                logger.debug { "HTTP call timing was unavailable, skipping skew calculation" }
+                return response
+            }
 
+        val elapsed = call.requestTime.until(call.responseTime)
+        if (elapsed > MAXIMUM_TRUSTED_REQUEST_DURATION) {
+            logger.debug { "request duration $elapsed exceeded the trusted limit, skipping skew calculation" }
+            return response
+        }
+
+        val skew = call.responseTime.until(serverTime)
+        context.executionContext[AttemptClockSkew] = skew
+        context.executionContext[HttpOperationContext.ClockSkew] = skew
+        _currentSkew.value = skew
+        logger.debug {
+            "updated client clock skew to $skew using response receipt time ${call.responseTime} and server time $serverTime"
+        }
+
+        return response
+    }
+
+    /**
+     * Mark a service error retryable when this attempt produced a qualifying skew candidate.
+     */
+    public override suspend fun modifyBeforeAttemptCompletion(context: ResponseInterceptorContext<Any, Any, HttpRequest, HttpResponse?>): Result<Any> {
+        val logger = coroutineContext.logger<ClockSkewInterceptor>()
+        val skew = context.executionContext.getOrNull(AttemptClockSkew) ?: return context.response
         val ex = (context.response.exceptionOrNull() as? SdkBaseException) ?: return context.response
         val errorCode = ex.sdkErrorMetadata.attributes.getOrNull(ServiceErrorMetadata.ErrorCode)
-
-        errorCode?.let {
-            if (clientTime.isSkewed(serverTime, it)) {
-                val skew = clientTime.until(serverTime)
-                logger.warn { "client clock ($clientTime) is skewed $skew from the server ($serverTime), applying correction" }
-                _currentSkew.getAndSet(skew)
-                context.executionContext[HttpOperationContext.ClockSkew] = skew
-
-                // Mark the exception as retryable
-                ex.sdkErrorMetadata.attributes[ErrorMetadata.Retryable] = true
-                return Result.failure(ex)
-            }
+        if (errorCode != null && skew.isRetryableClockSkew(errorCode)) {
+            logger.warn { "client clock is skewed $skew from the server; marking $errorCode retryable" }
+            ex.sdkErrorMetadata.attributes[ErrorMetadata.Retryable] = true
         }
 
         return context.response
