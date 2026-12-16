@@ -16,6 +16,8 @@ import aws.smithy.kotlin.runtime.io.SdkBuffer
 import aws.smithy.kotlin.runtime.io.SdkSink
 import aws.smithy.kotlin.runtime.io.readAll
 import aws.smithy.kotlin.runtime.io.readToBuffer
+import aws.smithy.kotlin.runtime.time.Instant
+import aws.smithy.kotlin.runtime.time.ManualClock
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -110,6 +112,56 @@ class SdkStreamResponseHandlerTest {
 
         val resp = handler.waitForResponse()
         assertEquals(HttpStatusCode.OK, resp.status)
+        assertNull(handler.responseTime)
+    }
+
+    @Test
+    fun testMainHeadersDoneCapturesResponseTime() = runTest {
+        val expected = Instant.fromEpochSeconds(1)
+        val handler = SdkStreamResponseHandler(
+            mockConn,
+            coroutineContext,
+            DEFAULT_WINDOW_SIZE_BYTES,
+            clock = ManualClock(expected),
+        )
+        val stream = MockHttpStream(200)
+
+        handler.onResponseHeadersDone(stream, HttpHeaderBlock.MAIN.blockType)
+
+        assertEquals(expected, handler.responseTime)
+    }
+
+    @Test
+    fun testInformationalHeadersDoneDoesNotCaptureResponseTime() = runTest {
+        val handler = SdkStreamResponseHandler(
+            mockConn,
+            coroutineContext,
+            DEFAULT_WINDOW_SIZE_BYTES,
+            clock = ManualClock(Instant.fromEpochSeconds(1)),
+        )
+
+        handler.onResponseHeadersDone(MockHttpStream(100), HttpHeaderBlock.INFORMATIONAL.blockType)
+
+        assertNull(handler.responseTime)
+    }
+
+    @Test
+    fun testFirstMainHeadersDoneTimeIsRetained() = runTest {
+        val expected = Instant.fromEpochSeconds(1)
+        val clock = ManualClock(expected)
+        val handler = SdkStreamResponseHandler(
+            mockConn,
+            coroutineContext,
+            DEFAULT_WINDOW_SIZE_BYTES,
+            clock = clock,
+        )
+        val stream = MockHttpStream(200)
+
+        handler.onResponseHeadersDone(stream, HttpHeaderBlock.MAIN.blockType)
+        clock.advance(30.seconds)
+        handler.onResponseHeadersDone(stream, HttpHeaderBlock.MAIN.blockType)
+
+        assertEquals(expected, handler.responseTime)
     }
 
     @Test

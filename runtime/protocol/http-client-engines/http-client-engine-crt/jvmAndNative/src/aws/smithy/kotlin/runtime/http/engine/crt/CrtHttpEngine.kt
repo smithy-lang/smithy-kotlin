@@ -104,8 +104,9 @@ public class CrtHttpEngine(public override val config: CrtHttpEngineConfig) : Ht
         }
 
         val resp = respHandler.waitForResponse(sendProgress)
+        val respTime = respHandler.responseTime ?: Instant.now()
 
-        return HttpCall(request, resp, reqTime, Instant.now(), callContext)
+        return HttpCall(request, resp, reqTime, respTime, callContext)
     }
 
     override fun shutdown() {
