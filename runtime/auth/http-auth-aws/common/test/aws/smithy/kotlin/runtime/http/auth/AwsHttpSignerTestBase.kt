@@ -28,7 +28,9 @@ import aws.smithy.kotlin.runtime.net.Host
 import aws.smithy.kotlin.runtime.net.Scheme
 import aws.smithy.kotlin.runtime.operation.ExecutionContext
 import aws.smithy.kotlin.runtime.text.encoding.encodeToHex
+import aws.smithy.kotlin.runtime.time.Clock
 import aws.smithy.kotlin.runtime.time.Instant
+import aws.smithy.kotlin.runtime.time.ManualClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
@@ -36,6 +38,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+
 class DefaultAwsHttpSignerTest : AwsHttpSignerTestBase(DefaultAwsSigner)
 
 /**
@@ -56,6 +61,9 @@ public abstract class AwsHttpSignerTestBase(
         scheme: Scheme = Scheme.HTTP,
         signedBodyHeader: AwsSignedBodyHeader = AwsSignedBodyHeader.NONE,
         eventStream: Boolean = false,
+        signingDate: Instant? = Instant.fromIso8601("2020-10-16T19:56:00Z"),
+        signingClock: Clock? = null,
+        clockSkew: Duration? = null,
     ): SdkHttpOperation<Unit, HttpResponse> {
         val operation: SdkHttpOperation<Unit, HttpResponse> = SdkHttpOperation.build {
             serializeWith = when (streaming) {
@@ -67,7 +75,9 @@ public abstract class AwsHttpSignerTestBase(
             serviceName = "testService"
             context {
                 set(AwsSigningAttributes.SigningRegion, "us-east-1")
-                set(AwsSigningAttributes.SigningDate, Instant.fromIso8601("2020-10-16T19:56:00Z"))
+                signingDate?.let { set(AwsSigningAttributes.SigningDate, it) }
+                signingClock?.let { set(AwsSigningAttributes.SigningClock, it) }
+                clockSkew?.let { set(HttpOperationContext.ClockSkew, it) }
                 set(AwsSigningAttributes.SigningService, "demo")
                 set(AwsSigningAttributes.EnableAwsChunked, true)
                 payloadSigningEnabled?.let { set(AwsSigningAttributes.PayloadSigningEnabled, it) }
@@ -111,6 +121,31 @@ public abstract class AwsHttpSignerTestBase(
         val signed = getSignedRequest(op)
         assertEquals(expectedDate, signed.headers["X-Amz-Date"])
         assertEquals(expectedSig, signed.headers["Authorization"])
+    }
+
+    @Test
+    public fun testSigningDateTakesPrecedenceOverSigningClock(): TestResult = runTest {
+        val explicitSigningDate = Instant.fromIso8601("2020-10-16T19:56:00Z")
+        val op = buildOperation(
+            signingDate = explicitSigningDate,
+            signingClock = ManualClock(Instant.fromIso8601("2021-01-02T03:04:05Z")),
+            clockSkew = 10.minutes,
+        )
+
+        val signed = getSignedRequest(op)
+        assertEquals("20201016T195600Z", signed.headers["X-Amz-Date"])
+    }
+
+    @Test
+    public fun testSigningClockTakesPrecedenceOverLegacyClockSkew(): TestResult = runTest {
+        val op = buildOperation(
+            signingDate = null,
+            signingClock = ManualClock(Instant.fromIso8601("2021-01-02T03:04:05Z")),
+            clockSkew = 10.minutes,
+        )
+
+        val signed = getSignedRequest(op)
+        assertEquals("20210102T030405Z", signed.headers["X-Amz-Date"])
     }
 
     @Test
