@@ -72,6 +72,12 @@ class ServiceClientGenerator(private val ctx: RenderingContext<ServiceShape>) {
              */
             val RenderingContext: SectionKey<RenderingContext<ServiceShape>> = SectionKey("RenderingContext")
         }
+
+        /** Sections rendered while creating a derived client with `withConfig`. */
+        object WithConfig : SectionId {
+            /** Code emitted after applying builder overrides and before building the derived configuration. */
+            object BeforeBuild : SectionId
+        }
     }
 
     init {
@@ -238,7 +244,9 @@ class ServiceClientGenerator(private val ctx: RenderingContext<ServiceShape>) {
             ctx.settings.api.visibility,
             serviceSymbol,
         ) {
-            write("val newConfig = config.toBuilder().apply(block).build()")
+            write("val configBuilder = config.toBuilder().apply(block)")
+            declareSection(Sections.WithConfig.BeforeBuild)
+            write("val newConfig = configBuilder.build()")
             write("return Default#L(newConfig)", serviceSymbol.name)
         }
     }

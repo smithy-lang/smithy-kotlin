@@ -1728,6 +1728,14 @@ public final class aws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Se
 	public final fun getRenderingContext ()Laws/smithy/kotlin/codegen/integration/SectionKey;
 }
 
+public final class aws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Sections$WithConfig : aws/smithy/kotlin/codegen/integration/SectionId {
+	public static final field INSTANCE Laws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Sections$WithConfig;
+}
+
+public final class aws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Sections$WithConfig$BeforeBuild : aws/smithy/kotlin/codegen/integration/SectionId {
+	public static final field INSTANCE Laws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Sections$WithConfig$BeforeBuild;
+}
+
 public class aws/smithy/kotlin/codegen/rendering/ServiceExceptionBaseClassGenerator {
 	public fun <init> ()V
 	public fun <init> (Lsoftware/amazon/smithy/codegen/core/Symbol;)V
