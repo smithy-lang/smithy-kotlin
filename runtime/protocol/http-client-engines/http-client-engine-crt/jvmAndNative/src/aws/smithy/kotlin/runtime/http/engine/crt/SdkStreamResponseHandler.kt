@@ -18,6 +18,8 @@ import aws.smithy.kotlin.runtime.io.SdkBuffer
 import aws.smithy.kotlin.runtime.io.SdkByteChannel
 import aws.smithy.kotlin.runtime.io.SdkByteReadChannel
 import aws.smithy.kotlin.runtime.telemetry.logging.logger
+import aws.smithy.kotlin.runtime.time.Clock
+import aws.smithy.kotlin.runtime.time.Instant
 import kotlinx.atomicfu.locks.reentrantLock
 import kotlinx.atomicfu.locks.withLock
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -35,6 +37,7 @@ import kotlin.time.Duration
  * it elapses the connection is shut down and the wait fails with [HttpErrorCode.SOCKET_TIMEOUT].
  * @param writeTimeout The maximum time CRT may go without being able to send more of the request body. When it
  * elapses the connection is shut down and the wait for the response fails with [HttpErrorCode.SOCKET_TIMEOUT].
+ * @param clock The time source used to record when the main response header block is complete.
  */
 @OptIn(DelicateCoroutinesApi::class)
 internal class SdkStreamResponseHandler(
@@ -43,6 +46,7 @@ internal class SdkStreamResponseHandler(
     private val windowSizeBytes: Int,
     private val readTimeout: Duration = Duration.INFINITE,
     private val writeTimeout: Duration = Duration.INFINITE,
+    private val clock: Clock = Clock.System,
 ) : HttpStreamResponseHandler {
     // TODO - need to cancel the stream when the body is closed from the caller side early.
     // There is no great way to do that currently without either (1) closing the connection or (2) throwing an
@@ -57,6 +61,10 @@ internal class SdkStreamResponseHandler(
     private val logger = callContext.logger<SdkStreamResponseHandler>()
     private val responseReady = Channel<HttpResponse>(1)
     private val headers = HeadersBuilder()
+
+    /** The time CRT reported that the main response header block was complete. */
+    internal var responseTime: Instant? = null
+        private set
 
     // Body bytes are written directly into this channel from onResponseBody (a non-suspending CRT callback).
     // The channel buffer is sized to the CRT flow-control window, so no more than [windowSizeBytes] un-acked bytes
@@ -160,6 +168,7 @@ internal class SdkStreamResponseHandler(
 
     override fun onResponseHeadersDone(stream: HttpStream, blockType: Int) {
         if (!blockType.isMainHeadersBlock) return
+        responseTime = responseTime ?: clock.now()
         val chunked = headers["Transfer-Encoding"]?.lowercase() == "chunked"
         val contentLength = headers["Content-Length"]?.toLong()
         val isEventStream = headers["Content-Type"]?.contains("application/vnd.amazon.eventstream") == true
