@@ -1,0 +1,5 @@
+{
+    "id": "6ccfbd39-0ebf-49f6-80e2-2f6ba08da431",
+    "type": "feature",
+    "description": "Add per-client clock skew correction configuration and align correction with the clock skew SEP"
+}
