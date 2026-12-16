@@ -14,6 +14,7 @@ import aws.smithy.kotlin.runtime.http.HttpErrorCode
 import aws.smithy.kotlin.runtime.http.HttpException
 import aws.smithy.kotlin.runtime.http.engine.AlpnId
 import aws.smithy.kotlin.runtime.http.engine.ProxyConfig
+import aws.smithy.kotlin.runtime.http.engine.internal.requireHttpProxyScheme
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.io.Closeable
 import aws.smithy.kotlin.runtime.net.TlsVersion
@@ -72,7 +73,7 @@ internal class ConnectionManager(
         // TODO: Consider using Http2StreamManager for HTTP/2 connections for better performance.
         //  Http2StreamManager provides optimized stream multiplexing and connection management
         //  specifically for HTTP/2, but would require separate code paths from HttpClientConnectionManager.
-        val proxyConfig = config.proxySelector.select(request.url)
+        val proxyConfig = config.proxySelector.select(request.url).also { it.requireHttpProxyScheme() }
 
         val manager = getManagerForUri(request.uri, proxyConfig)
         var leaseAcquired = false

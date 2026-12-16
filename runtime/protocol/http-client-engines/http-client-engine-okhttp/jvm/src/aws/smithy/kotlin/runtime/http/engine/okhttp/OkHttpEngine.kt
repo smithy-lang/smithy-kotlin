@@ -133,6 +133,7 @@ public fun OkHttpEngineConfig.buildClient(
         connectTimeout(config.connectTimeout.toJavaDuration())
         readTimeout(config.socketReadTimeout.toJavaDuration())
         writeTimeout(config.socketWriteTimeout.toJavaDuration())
+        config.pingInterval?.let { pingInterval(it.toJavaDuration()) }
 
         // use our own pool configured with the timeout settings taken from config
         val pool = ConnectionPool(
@@ -176,6 +177,7 @@ public fun OkHttpEngineConfig.buildClient(
 
         dns(OkHttpDns(config.hostResolver))
 
+        addInterceptor(UnsupportedProxySchemeInterceptor)
         addInterceptor(MetricsInterceptor)
     }.build()
 }
@@ -189,6 +191,7 @@ private fun OkHttpClient.withMetrics(metrics: HttpClientMetrics, config: OkHttpE
             ),
         )
     }
+    addInterceptor(UnsupportedProxySchemeInterceptor)
     addInterceptor(MetricsInterceptor)
 }.build()
 
