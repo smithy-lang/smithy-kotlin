@@ -70,11 +70,9 @@ public class CrtHttpEngine(public override val config: CrtHttpEngineConfig) : Ht
             respHandler.complete()
         }
 
-        val reqTime = Instant.now()
-
         val sendProgress = RequestSendProgress()
 
-        val stream = mapCrtException {
+        val (stream, reqTime) = mapCrtException {
             val engineRequest = if (conn.version == HttpVersion.HTTP_2) {
                 request.toHttp2Request(callContext)
             } else {
@@ -89,9 +87,10 @@ public class CrtHttpEngine(public override val config: CrtHttpEngineConfig) : Ht
                     crtRequest.copy(body = ProgressTrackingBodyStream(body, sendProgress))
                 }
             }
-            conn.makeRequest(engineRequest, respHandler).also { stream ->
-                stream.activate()
-            }
+            val stream = conn.makeRequest(engineRequest, respHandler)
+            val requestTime = Instant.now()
+            stream.activate()
+            stream to requestTime
         }
 
         callContext.job.invokeOnCompletion {
