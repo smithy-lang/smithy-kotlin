@@ -1,0 +1,5 @@
+{
+    "id": "e5804460-70a4-4841-aceb-e6e3b014d33c",
+    "type": "bugfix",
+    "description": "Write primitive values as text in the XML map serializer, which previously wrote an empty tag for them"
+}
