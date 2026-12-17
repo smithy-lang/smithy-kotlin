@@ -6,12 +6,10 @@
 package aws.smithy.kotlin.runtime.awsprotocol.eventstream
 
 import aws.smithy.kotlin.runtime.InternalApi
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.io.*
 import aws.smithy.kotlin.runtime.time.Instant
 import aws.smithy.kotlin.runtime.time.epochMilliseconds
 import aws.smithy.kotlin.runtime.time.fromEpochMilliseconds
-import aws.smithy.kotlin.runtime.util.Uuid
 
 // max header value length is 32,767 encoded bytes (INT16_MAX)
 internal const val MAX_HEADER_VALUE_BYTE_LEN = Short.MAX_VALUE.toInt()
@@ -80,19 +78,11 @@ public sealed class HeaderValue {
     public data class Timestamp(val value: Instant) : HeaderValue()
 
     @InternalApi
-    @Deprecated("Use Uuid4 instead", ReplaceWith("Uuid4"))
-    @PlannedRemoval(1, 8)
-    @Suppress("DEPRECATION")
-    public data class Uuid(val value: aws.smithy.kotlin.runtime.util.Uuid) : HeaderValue()
-
-    @InternalApi
     public data class Uuid4(val value: kotlin.uuid.Uuid) : HeaderValue()
 
     /**
      * Encode a header value to [dest]
      */
-
-    @OptIn(PlannedRemoval::class)
     public fun encode(dest: SdkBufferedSink): Unit = when (this) {
         is Bool -> {
             val type = if (value) HeaderType.TRUE else HeaderType.FALSE
@@ -130,14 +120,6 @@ public sealed class HeaderValue {
         is Timestamp -> {
             dest.writeHeader(HeaderType.TIMESTAMP)
             dest.writeLong(value.epochMilliseconds)
-        }
-        is
-        @Suppress("DEPRECATION")
-        Uuid,
-        -> {
-            dest.writeHeader(HeaderType.UUID)
-            dest.writeLong(value.high)
-            dest.writeLong(value.low)
         }
         is Uuid4 -> {
             dest.writeHeader(HeaderType.UUID)
@@ -207,12 +189,6 @@ public fun HeaderValue.expectByteArray(): ByteArray = checkNotNull((this as? Hea
 
 @InternalApi
 public fun HeaderValue.expectTimestamp(): Instant = checkNotNull((this as? HeaderValue.Timestamp)?.value) { "expected HeaderValue.Bool, found: $this" }
-
-@InternalApi
-@Deprecated("Use expectUuid4 instead", ReplaceWith("expectUuid4()"))
-@PlannedRemoval(1, 8)
-@Suppress("DEPRECATION")
-public fun HeaderValue.expectUuid(): Uuid = checkNotNull((this as? HeaderValue.Uuid)?.value) { "expected HeaderValue.Uuid, found: $this" }
 
 @InternalApi
 public fun HeaderValue.expectUuid4(): kotlin.uuid.Uuid = checkNotNull((this as? HeaderValue.Uuid4)?.value) { "expected HeaderValue.Uuid4, found: $this" }

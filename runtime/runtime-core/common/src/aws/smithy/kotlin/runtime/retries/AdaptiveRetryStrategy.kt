@@ -67,6 +67,16 @@ public class AdaptiveRetryStrategy(override val config: Config = Config.Default)
          */
         public val rateLimiter: RateLimiter = builder.rateLimiterProperty.supply()
 
+        override fun toBuilderApplicator(): RetryStrategy.Config.Builder.() -> Unit {
+            val applyStandardConfig = super.toBuilderApplicator()
+            return {
+                applyStandardConfig()
+                if (this is Builder) {
+                    rateLimiter = this@Config.rateLimiter
+                }
+            }
+        }
+
         public class Builder : StandardRetryStrategy.Config.Builder() {
             internal val rateLimiterProperty = DslBuilderProperty<RateLimiter.Config.Builder, RateLimiter>(
                 AdaptiveRateLimiter,

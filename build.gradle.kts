@@ -138,4 +138,4 @@ apiValidation {
     )
 }
 
-configureJarReduction("aws/smithy/kotlin")
+configureJarReduction()

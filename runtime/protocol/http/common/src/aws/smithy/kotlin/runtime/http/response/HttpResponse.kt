@@ -5,7 +5,6 @@
 package aws.smithy.kotlin.runtime.http.response
 
 import aws.smithy.kotlin.runtime.InternalApi
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.ProtocolResponse
 import aws.smithy.kotlin.runtime.http.Headers
 import aws.smithy.kotlin.runtime.http.HttpBody
@@ -86,24 +85,6 @@ public fun ProtocolResponse.statusCode(): HttpStatusCode? {
     val httpResp = this as? HttpResponse
     return httpResp?.status
 }
-
-/**
- * Dump a debug description of the response. Either the original response or a copy will be returned to the caller
- * depending on if the body is consumed.
- *
- * @param dumpBody Flag controlling whether to also dump the body out. If true the body will be consumed and
- * replaced.
- */
-@Deprecated(
-    "Use the overload that accepts context parameter",
-    ReplaceWith("dumpResponse(response, context, dumpBody)"),
-)
-@PlannedRemoval(major = 1, minor = 8)
-@InternalApi
-public suspend fun dumpResponse(
-    response: HttpResponse,
-    dumpBody: Boolean,
-): Pair<HttpResponse, String> = dumpResponse(response, ExecutionContext(), dumpBody)
 
 /**
  * Dump a debug description of the response. Either the original response or a copy will be returned to the caller

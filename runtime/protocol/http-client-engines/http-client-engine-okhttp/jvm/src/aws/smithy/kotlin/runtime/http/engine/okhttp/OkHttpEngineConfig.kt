@@ -5,7 +5,6 @@
 
 package aws.smithy.kotlin.runtime.http.engine.okhttp
 
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.http.engine.HttpClientEngineConfig
 import aws.smithy.kotlin.runtime.http.engine.HttpClientEngineConfigImpl
 import aws.smithy.kotlin.runtime.telemetry.Global
@@ -32,28 +31,6 @@ public class OkHttpEngineConfig private constructor(builder: Builder) : HttpClie
          */
         public val Default: OkHttpEngineConfig = OkHttpEngineConfig(Builder())
     }
-
-    /**
-     * **⚠️Important**: The connection monitoring feature is now _deprecated_ and should no longer be necessary. See
-     * [the related GitHub Discussion post](https://github.com/aws/aws-sdk-kotlin/discussions/1797) for more details.
-     *
-     * The interval in which to poll idle connections for remote closure or `null` to disable monitoring of idle
-     * connections. The default value is `null`.
-     *
-     * When this value is non-`null`, polling is enabled on connections which are released from an engine call and
-     * enter the connection pool. Polling consists of a loop that performs blocking reads with the socket timeout
-     * set to [connectionIdlePollingInterval]. Polling is cancelled for a connection when the engine acquires it
-     * from the pool or when the connection is evicted from the pool and closed. Because the polling loop uses
-     * blocking reads, an engine call to acquire or close a connection may be delayed by as much as
-     * [connectionIdlePollingInterval].
-     *
-     * When this value is `null`, polling is disabled. Idle connections in the pool which are closed remotely may
-     * encounter errors when they are acquired for a subsequent call.
-     */
-    @Deprecated("Connection idle polling is now deprecated. See https://github.com/aws/aws-sdk-kotlin/discussions/1797 for more details.")
-    @PlannedRemoval(major = 1, minor = 8)
-    @Suppress("DEPRECATION")
-    public val connectionIdlePollingInterval: Duration? = builder.connectionIdlePollingInterval
 
     /**
      * The maximum number of idle connections to retain in the connection pool.
@@ -144,9 +121,6 @@ public class OkHttpEngineConfig private constructor(builder: Builder) : HttpClie
         super.toBuilderApplicator()()
 
         if (this is Builder) {
-            @Suppress("DEPRECATION")
-            @OptIn(PlannedRemoval::class)
-            connectionIdlePollingInterval = this@OkHttpEngineConfig.connectionIdlePollingInterval
             maxIdleConnections = this@OkHttpEngineConfig.maxIdleConnections
             maxConcurrencyPerHost = this@OkHttpEngineConfig.maxConcurrencyPerHost
             trustManager = this@OkHttpEngineConfig.trustManager
@@ -162,28 +136,6 @@ public class OkHttpEngineConfig private constructor(builder: Builder) : HttpClie
      * A builder for [OkHttpEngineConfig]
      */
     public class Builder : BuilderImpl() {
-        /**
-         * **⚠️Important**: The connection monitoring feature is now _deprecated_ and should no longer be necessary. See
-         * [the related GitHub Discussion post](https://github.com/aws/aws-sdk-kotlin/discussions/1797) for more
-         * details.
-         *
-         * The interval in which to poll idle connections for remote closure or `null` to disable monitoring of idle
-         * connections. The default value is `null`.
-         *
-         * When this value is non-`null`, polling is enabled on connections which are released from an engine call and
-         * enter the connection pool. Polling consists of a loop that performs blocking reads with the socket timeout
-         * set to [connectionIdlePollingInterval]. Polling is cancelled for a connection when the engine acquires it
-         * from the pool or when the connection is evicted from the pool and closed. Because the polling loop uses
-         * blocking reads, an engine call to acquire or close a connection may be delayed by as much as
-         * [connectionIdlePollingInterval].
-         *
-         * When this value is `null`, polling is disabled. Idle connections in the pool which are closed remotely may
-         * encounter errors when they are acquired for a subsequent call.
-         */
-        @Deprecated("Connection idle polling is now deprecated. See https://github.com/aws/aws-sdk-kotlin/discussions/1797 for more details.")
-        @PlannedRemoval(major = 1, minor = 8)
-        public var connectionIdlePollingInterval: Duration? = null
-
         /**
          * The maximum number of idle connections to retain in the connection pool.
          * Idle connections beyond this limit will be evicted.
