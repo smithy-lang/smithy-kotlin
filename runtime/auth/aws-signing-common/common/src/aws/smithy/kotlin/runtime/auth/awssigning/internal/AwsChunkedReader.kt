@@ -198,12 +198,11 @@ internal class AwsChunkedReader(
      * @return a [SdkBuffer] containing the trailing headers in aws-chunked encoding, ready to send on the wire
      */
     private suspend fun getTrailingHeadersChunk(trailingHeaders: Headers): SdkBuffer {
-        val trailerSignature = signer.signChunkTrailer(trailingHeaders, previousSignature, signingConfig.toTrailingHeadersSigningConfig()).signature
-        previousSignature = trailerSignature
-
         val trailerBody = SdkBuffer()
         trailerBody.writeTrailers(trailingHeaders)
         if (!signingConfig.isUnsigned) {
+            val trailerSignature = signer.signChunkTrailer(trailingHeaders, previousSignature, signingConfig.toTrailingHeadersSigningConfig()).signature
+            previousSignature = trailerSignature
             trailerBody.writeTrailerSignature(trailerSignature.decodeToString())
         }
 

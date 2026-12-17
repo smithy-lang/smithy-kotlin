@@ -47,3 +47,14 @@ internal fun calculateAwsChunkedStreamingChecksum(
  */
 internal val ProtocolRequestInterceptorContext<Any, HttpRequest>.defaultChecksumAlgorithmName: String?
     get() = executionContext.getOrNull(HttpOperationContext.DefaultChecksumAlgorithm)
+
+/**
+ * Headers which start with `x-amz-checksum-` but do not carry a checksum
+ */
+private val NON_CHECKSUM_HEADERS = setOf("x-amz-checksum-type", "x-amz-checksum-mode", "x-amz-checksum-algorithm")
+
+/**
+ * Returns true if [name] is the name of a checksum header (e.g., `x-amz-checksum-crc32`). Names are matched by prefix
+ * so that checksum headers for algorithms unknown to the SDK are also recognized.
+ */
+internal fun isChecksumHeader(name: String): Boolean = name.startsWith("x-amz-checksum-", ignoreCase = true) && name.lowercase() !in NON_CHECKSUM_HEADERS

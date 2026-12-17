@@ -1,0 +1,5 @@
+{
+    "id": "c21578b1-a4f0-4c65-8236-9a96efa392b2",
+    "type": "feature",
+    "description": "Add the CRC64NVME, SHA512, XXHASH64, XXHASH3, and XXHASH128 algorithms to flexible checksums"
+}

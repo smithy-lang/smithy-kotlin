@@ -1,0 +1,5 @@
+{
+    "id": "9e8b5a1d-c5f7-4084-9986-e1d90315a871",
+    "type": "bugfix",
+    "description": "Send the default flexible checksum algorithm in the request's algorithm header, reuse request checksums on retries, pass user-provided MD5 checksums through, and reject MD5 as a selected flexible checksum algorithm"
+}

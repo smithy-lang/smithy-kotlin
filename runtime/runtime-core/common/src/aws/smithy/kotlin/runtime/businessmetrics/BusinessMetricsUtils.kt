@@ -147,6 +147,7 @@ public enum class SmithyBusinessMetric(public override val identifier: String) :
     RESOLVED_ACCOUNT_ID("T"),
     FLEXIBLE_CHECKSUMS_REQ_CRC32("U"),
     FLEXIBLE_CHECKSUMS_REQ_CRC32C("V"),
+    FLEXIBLE_CHECKSUMS_REQ_CRC64("W"),
     FLEXIBLE_CHECKSUMS_REQ_SHA1("X"),
     FLEXIBLE_CHECKSUMS_REQ_SHA256("Y"),
     FLEXIBLE_CHECKSUMS_REQ_WHEN_SUPPORTED("Z"),
@@ -158,6 +159,10 @@ public enum class SmithyBusinessMetric(public override val identifier: String) :
     OBSERVABILITY_METRICS("5"),
     OBSERVABILITY_OTEL_TRACING("6"),
     OBSERVABILITY_OTEL_METRICS("7"),
+    FLEXIBLE_CHECKSUMS_REQ_SHA512("AF"),
+    FLEXIBLE_CHECKSUMS_REQ_XXHASH3("AG"),
+    FLEXIBLE_CHECKSUMS_REQ_XXHASH64("AH"),
+    FLEXIBLE_CHECKSUMS_REQ_XXHASH128("AI"),
     ;
 
     override fun toString(): String = identifier
