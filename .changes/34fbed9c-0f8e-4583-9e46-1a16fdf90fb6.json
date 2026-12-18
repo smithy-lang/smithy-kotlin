@@ -1,5 +1,0 @@
-{
-    "id": "34fbed9c-0f8e-4583-9e46-1a16fdf90fb6",
-    "type": "bugfix",
-    "description": "Validate the next available response checksum when the first cannot be used, and only validate the checksum algorithms modeled for the operation"
-}

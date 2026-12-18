@@ -1,5 +1,0 @@
-{
-    "id": "36eca80f-4fd5-40ca-b43c-4f1345a06165",
-    "type": "feature",
-    "description": "Expose which response checksum header the SDK validated through `ResponseChecksumAttributes.ValidatedChecksumHeader`"
-}

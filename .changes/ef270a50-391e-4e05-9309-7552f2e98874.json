@@ -1,5 +1,0 @@
-{
-    "id": "ef270a50-391e-4e05-9309-7552f2e98874",
-    "type": "bugfix",
-    "description": "Validate response checksums for empty response bodies instead of throwing `IllegalStateException`"
-}
