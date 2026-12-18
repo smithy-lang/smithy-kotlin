@@ -10,16 +10,20 @@ import aws.smithy.kotlin.runtime.auth.awssigning.AwsSignedBodyHeader
 import aws.smithy.kotlin.runtime.auth.awssigning.AwsSigner
 import aws.smithy.kotlin.runtime.auth.awssigning.AwsSigningAttributes
 import aws.smithy.kotlin.runtime.auth.awssigning.DefaultAwsSigner
+import aws.smithy.kotlin.runtime.auth.awssigning.HashSpecification
 import aws.smithy.kotlin.runtime.auth.awssigning.internal.AWS_CHUNKED_THRESHOLD
+import aws.smithy.kotlin.runtime.client.ProtocolRequestInterceptorContext
 import aws.smithy.kotlin.runtime.collections.Attributes
 import aws.smithy.kotlin.runtime.collections.get
 import aws.smithy.kotlin.runtime.hashing.sha256
 import aws.smithy.kotlin.runtime.http.HttpBody
 import aws.smithy.kotlin.runtime.http.HttpMethod
 import aws.smithy.kotlin.runtime.http.SdkHttpClient
+import aws.smithy.kotlin.runtime.http.interceptors.HttpInterceptor
 import aws.smithy.kotlin.runtime.http.operation.*
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.http.request.HttpRequestBuilder
+import aws.smithy.kotlin.runtime.http.request.toBuilder
 import aws.smithy.kotlin.runtime.http.response.HttpResponse
 import aws.smithy.kotlin.runtime.httptest.TestEngine
 import aws.smithy.kotlin.runtime.identity.asIdentityProviderConfig
@@ -244,6 +248,24 @@ public abstract class AwsHttpSignerTestBase(
         val signed = getSignedRequest(op)
         assertEquals(expectedDate, signed.headers["X-Amz-Date"])
         assertEquals(expectedSig, signed.headers["Authorization"])
+    }
+
+    @Test
+    public fun testUnsignedPayloadWithTrailersUsesAwsChunked(): TestResult = runTest {
+        val op = buildOperation(streaming = true, replayable = false)
+        op.context[AwsSigningAttributes.HashSpecification] = HashSpecification.UnsignedPayload
+        op.interceptors.add(
+            object : HttpInterceptor {
+                override suspend fun modifyBeforeSigning(context: ProtocolRequestInterceptorContext<Any, HttpRequest>): HttpRequest = context.protocolRequest.toBuilder().apply {
+                    headers.append("x-amz-trailer", "x-amz-checksum-crc32")
+                    trailingHeaders.append("x-amz-checksum-crc32", CompletableDeferred("i9aeUg=="))
+                }.build()
+            },
+        )
+
+        val signed = getSignedRequest(op)
+        assertEquals("STREAMING-UNSIGNED-PAYLOAD-TRAILER", signed.headers["x-amz-content-sha256"])
+        assertEquals("aws-chunked", signed.headers["Content-Encoding"])
     }
 
     @Test

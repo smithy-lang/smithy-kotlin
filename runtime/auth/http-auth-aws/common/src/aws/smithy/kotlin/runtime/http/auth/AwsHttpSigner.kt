@@ -159,7 +159,6 @@ public class AwsHttpSigner(private val config: Config) : HttpSigner {
             expiresAfter = config.expiresAfter
             shouldSignHeader = config.shouldSignHeader
 
-            signedBodyHeader = contextSignedBodyHeader ?: config.signedBodyHeader
             logRequest = attributes.getOrNull(SdkClientOption.LogMode)?.isEnabled(LogMode.LogRequest) == true
 
             // SDKs are supposed to default to signed payload _always_ when possible, unless:
@@ -169,7 +168,12 @@ public class AwsHttpSigner(private val config: Config) : HttpSigner {
             val effectiveUnsignedPayload = config.isUnsignedPayload ||
                 (!payloadSigningEnabled && request.url.scheme == Scheme.HTTPS)
 
+            val sendsTrailers = body.isEligibleForAwsChunkedStreaming && enableAwsChunked && request.headers.contains("x-amz-trailer")
+
             hashSpecification = when {
+                // An unsigned payload which carries trailing checksums must still be sent with aws-chunked encoding
+                contextHashSpecification == HashSpecification.UnsignedPayload && sendsTrailers ->
+                    HashSpecification.StreamingUnsignedPayloadWithTrailers
                 contextHashSpecification != null -> contextHashSpecification
                 body is HttpBody.Empty -> HashSpecification.EmptyBody
                 body.isEligibleForAwsChunkedStreaming && enableAwsChunked -> {
@@ -183,6 +187,13 @@ public class AwsHttpSigner(private val config: Config) : HttpSigner {
                 // use the payload to compute the hash
                 else -> HashSpecification.CalculateFromPayload
             }
+
+            // Services read `x-amz-content-sha256` to learn that an aws-chunked body ends with trailing headers
+            val hasTrailers = hashSpecification is HashSpecification.StreamingAws4HmacSha256PayloadWithTrailers ||
+                hashSpecification is HashSpecification.StreamingUnsignedPayloadWithTrailers
+            signedBodyHeader = (contextSignedBodyHeader ?: config.signedBodyHeader)
+                .takeUnless { it == AwsSignedBodyHeader.NONE && hasTrailers }
+                ?: AwsSignedBodyHeader.X_AMZ_CONTENT_SHA256
         }
 
         if (signingConfig.useAwsChunkedEncoding) {

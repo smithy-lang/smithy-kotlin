@@ -7,6 +7,7 @@ package aws.smithy.kotlin.runtime.http.interceptors
 
 import aws.smithy.kotlin.runtime.ClientException
 import aws.smithy.kotlin.runtime.InternalApi
+import aws.smithy.kotlin.runtime.client.ProtocolRequestInterceptorContext
 import aws.smithy.kotlin.runtime.client.ProtocolResponseInterceptorContext
 import aws.smithy.kotlin.runtime.client.config.ResponseHttpChecksumConfig
 import aws.smithy.kotlin.runtime.collections.AttributeKey
@@ -23,7 +24,7 @@ import aws.smithy.kotlin.runtime.telemetry.logging.logger
 import aws.smithy.kotlin.runtime.text.encoding.encodeBase64String
 import kotlin.coroutines.coroutineContext
 
-// The priority to validate response checksums, if multiple are present
+// The priority to validate response checksums, if multiple are present (fastest to calculate first)
 internal val CHECKSUM_HEADER_VALIDATION_PRIORITY_LIST: List<String> = listOf(
     "x-amz-checksum-crc32c",
     "x-amz-checksum-crc32",
@@ -42,16 +43,35 @@ internal val CHECKSUM_HEADER_VALIDATION_PRIORITY_LIST: List<String> = listOf(
  *
  * @param responseValidationRequired Model sourced flag indicating if the checksum validation is mandatory.
  * @param responseChecksumValidation Configuration option that determines when checksum validation should be done.
+ * @param responseAlgorithms The checksum algorithms modeled for the operation's responses (e.g., `CRC32`). If null,
+ * every algorithm supported by the SDK may be validated.
  */
 @InternalApi
 public open class FlexibleChecksumsResponseInterceptor(
     private val responseValidationRequired: Boolean,
     private val responseChecksumValidation: ResponseHttpChecksumConfig?,
+    responseAlgorithms: Set<String>?,
 ) : HttpInterceptor {
+    public constructor(
+        responseValidationRequired: Boolean,
+        responseChecksumValidation: ResponseHttpChecksumConfig?,
+    ) : this(responseValidationRequired, responseChecksumValidation, null)
+
     @InternalApi
     public companion object {
         // The name of the checksum header which was validated. If `null`, validation was not performed.
         public val ChecksumHeaderValidated: AttributeKey<String> = AttributeKey("ChecksumHeaderValidated")
+    }
+
+    private val candidateHeaders: List<String> = responseAlgorithms
+        ?.map { "x-amz-checksum-${it.lowercase()}" }
+        ?.toSet()
+        ?.let { modeled -> CHECKSUM_HEADER_VALIDATION_PRIORITY_LIST.filter { it in modeled } }
+        ?: CHECKSUM_HEADER_VALIDATION_PRIORITY_LIST
+
+    // Each attempt reports only its own validation, even when it fails before a response is received
+    override fun readBeforeAttempt(context: ProtocolRequestInterceptorContext<Any, HttpRequest>) {
+        context.executionContext.remove(ChecksumHeaderValidated)
     }
 
     override suspend fun modifyBeforeDeserialization(context: ProtocolResponseInterceptorContext<Any, HttpRequest, HttpResponse>): HttpResponse {
@@ -60,25 +80,22 @@ public open class FlexibleChecksumsResponseInterceptor(
 
         val logger = coroutineContext.logger<FlexibleChecksumsResponseInterceptor>()
 
-        val checksumHeader = CHECKSUM_HEADER_VALIDATION_PRIORITY_LIST
-            .firstOrNull { context.protocolResponse.headers.contains(it) } ?: run {
+        val checksumHeader = candidateHeaders.firstOrNull { header ->
+            val value = context.protocolResponse.headers[header]
+            !value.isNullOrBlank() && !ignoreChecksum(value, context)
+        } ?: run {
             logger.info { "Checksum validation was requested but the response headers didn't contain a valid checksum." }
             return context.protocolResponse
         }
 
         val serviceChecksumValue = context.protocolResponse.headers[checksumHeader]!!
-        if (ignoreChecksum(serviceChecksumValue, context)) {
-            return context.protocolResponse
-        }
-
-        context.executionContext[ChecksumHeaderValidated] = checksumHeader
 
         val checksumAlgorithm = checksumHeader
             .removePrefix("x-amz-checksum-")
             .toHashFunctionOrThrow()
 
-        when (val bodyType = context.protocolResponse.body) {
-            is HttpBody.Bytes -> {
+        when (context.protocolResponse.body) {
+            is HttpBody.Bytes, is HttpBody.Empty -> {
                 logger.debug { "Validating checksum before deserialization from $checksumHeader" }
 
                 checksumAlgorithm.update(
@@ -91,10 +108,13 @@ public open class FlexibleChecksumsResponseInterceptor(
                     sdkChecksumValue,
                 )
 
+                context.executionContext[ChecksumHeaderValidated] = checksumHeader
                 return context.protocolResponse
             }
             is HttpBody.SourceContent, is HttpBody.ChannelContent -> {
                 logger.debug { "Validating checksum after deserialization from $checksumHeader" }
+
+                context.executionContext[ChecksumHeaderValidated] = checksumHeader
 
                 return context.protocolResponse.copy(
                     body = context.protocolResponse.body
@@ -102,7 +122,6 @@ public open class FlexibleChecksumsResponseInterceptor(
                         .toChecksumValidatingBody(serviceChecksumValue),
                 )
             }
-            else -> throw IllegalStateException("HTTP body type '$bodyType' is not supported for flexible checksums.")
         }
     }
 
