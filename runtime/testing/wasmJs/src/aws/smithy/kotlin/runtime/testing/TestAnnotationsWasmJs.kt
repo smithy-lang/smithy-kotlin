@@ -15,9 +15,10 @@ public actual annotation class BeforeAll
 @Retention(AnnotationRetention.RUNTIME)
 public actual annotation class AfterAll
 
+// No-op on Kotlin/Wasm
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
-public actual annotation class IgnoreNative { /* no-op on Kotlin/Wasm */ }
+public actual annotation class IgnoreNative
 
 // Effectively ignored on Kotlin/Wasm. This is fine because we only use this to enable non-static @BeforeAll/@AfterAll
 // methods on JVM.

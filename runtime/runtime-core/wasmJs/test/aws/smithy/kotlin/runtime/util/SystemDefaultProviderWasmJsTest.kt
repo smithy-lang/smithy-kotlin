@@ -37,7 +37,10 @@ class SystemDefaultProviderWasmJsTest {
     @Test
     fun testOsInfo() {
         val os = provider.osInfo()
-        assertNotEquals(OsFamily.Unknown, os.family)
+        assertNotEquals(OsFamily.Unknown, os.family, "unmapped process.platform: ${nodePlatform()}")
         assertFalse(os.version.isNullOrEmpty(), "expected an OS version on Node.js")
     }
 }
+
+// The raw Node.js platform name, for failure messages
+private fun nodePlatform(): String = js("process.platform")
