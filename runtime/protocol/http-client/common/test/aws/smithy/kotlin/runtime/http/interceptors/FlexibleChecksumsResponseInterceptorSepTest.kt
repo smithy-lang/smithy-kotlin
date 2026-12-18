@@ -28,8 +28,14 @@ class FlexibleChecksumsResponseInterceptorSepTest {
     private val validChecksums = mapOf(
         "x-amz-checksum-crc32" to "i9aeUg==",
         "x-amz-checksum-crc32c" to "crUfeA==",
+        "x-amz-checksum-crc64nvme" to "OOJZ0D8xKts=",
         "x-amz-checksum-sha1" to "e1AsOh9IyGCa4hLN+2Od7jlnP14=",
         "x-amz-checksum-sha256" to "ZOyIygCyaOW6GjVnihtTFtIS9PNmskdyMlNKiuyjfzw=",
+        "x-amz-checksum-sha512" to
+            "t/eDuu2Cl/DbkXRiGE/08I5pwtXl95qUJgD5cl9Yzh8pwYE5v4CwbA//K900c4RS7PQMSIwip+PYDN9vnBwNRw==",
+        "x-amz-checksum-xxhash64" to "xQCwyRKzdtg=",
+        "x-amz-checksum-xxhash3" to "tqy52Eo4/3Q=",
+        "x-amz-checksum-xxhash128" to "c1H4mBL5c4K5HQWzHgTdfw==",
     )
 
     private fun client(headers: Headers, streaming: Boolean) = SdkHttpClient(
@@ -64,7 +70,7 @@ class FlexibleChecksumsResponseInterceptorSepTest {
         op.interceptors.add(interceptor)
         val output = op.roundTrip(client(headers, streaming), TestInput("input"))
         output.body.readAll()
-        return op.context.getOrNull(FlexibleChecksumsResponseInterceptor.ChecksumHeaderValidated)
+        return op.context.getOrNull(ResponseChecksumAttributes.ValidatedChecksumHeader)
     }
 
     @Test
@@ -139,7 +145,7 @@ class FlexibleChecksumsResponseInterceptorSepTest {
             val op = newTestOperation<TestInput>(HttpRequestBuilder())
             op.interceptors.add(FlexibleChecksumsResponseInterceptor(false, ResponseHttpChecksumConfig.WHEN_SUPPORTED, null))
             op.roundTrip(emptyClient(Headers { append("x-amz-checksum-crc32", checksum) }), TestInput("input"))
-            return op.context.getOrNull(FlexibleChecksumsResponseInterceptor.ChecksumHeaderValidated)
+            return op.context.getOrNull(ResponseChecksumAttributes.ValidatedChecksumHeader)
         }
 
         // CRC32 of no bytes
@@ -153,7 +159,7 @@ class FlexibleChecksumsResponseInterceptorSepTest {
         op.interceptors.add(FlexibleChecksumsResponseInterceptor(false, ResponseHttpChecksumConfig.WHEN_SUPPORTED, null))
         val headers = Headers { append("x-amz-checksum-crc32", "bm90LWEtY2hlY2tzdW0=") }
         assertFailsWith<ChecksumMismatchException> { op.roundTrip(client(headers, streaming = false), TestInput("input")) }
-        assertNull(op.context.getOrNull(FlexibleChecksumsResponseInterceptor.ChecksumHeaderValidated))
+        assertNull(op.context.getOrNull(ResponseChecksumAttributes.ValidatedChecksumHeader))
     }
 
     @Test
@@ -178,7 +184,7 @@ class FlexibleChecksumsResponseInterceptorSepTest {
         assertFails { op.roundTrip(engine, TestInput("input")) }
 
         assertEquals(2, attempts)
-        assertNull(op.context.getOrNull(FlexibleChecksumsResponseInterceptor.ChecksumHeaderValidated))
+        assertNull(op.context.getOrNull(ResponseChecksumAttributes.ValidatedChecksumHeader))
     }
 
     @Test
@@ -203,7 +209,7 @@ class FlexibleChecksumsResponseInterceptorSepTest {
         op.roundTrip(engine, TestInput("input"))
 
         assertEquals(2, attempts)
-        assertNull(op.context.getOrNull(FlexibleChecksumsResponseInterceptor.ChecksumHeaderValidated))
+        assertNull(op.context.getOrNull(ResponseChecksumAttributes.ValidatedChecksumHeader))
     }
 
     @Test

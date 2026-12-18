@@ -139,10 +139,15 @@ public final class aws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetri
 	public static final field BEARER_SERVICE_ENV_VARS Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field FLEXIBLE_CHECKSUMS_REQ_CRC32 Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field FLEXIBLE_CHECKSUMS_REQ_CRC32C Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
+	public static final field FLEXIBLE_CHECKSUMS_REQ_CRC64 Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field FLEXIBLE_CHECKSUMS_REQ_SHA1 Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field FLEXIBLE_CHECKSUMS_REQ_SHA256 Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
+	public static final field FLEXIBLE_CHECKSUMS_REQ_SHA512 Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field FLEXIBLE_CHECKSUMS_REQ_WHEN_REQUIRED Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field FLEXIBLE_CHECKSUMS_REQ_WHEN_SUPPORTED Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
+	public static final field FLEXIBLE_CHECKSUMS_REQ_XXHASH128 Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
+	public static final field FLEXIBLE_CHECKSUMS_REQ_XXHASH3 Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
+	public static final field FLEXIBLE_CHECKSUMS_REQ_XXHASH64 Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field FLEXIBLE_CHECKSUMS_RES_WHEN_REQUIRED Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field FLEXIBLE_CHECKSUMS_RES_WHEN_SUPPORTED Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
 	public static final field GZIP_REQUEST_COMPRESSION Laws/smithy/kotlin/runtime/businessmetrics/SmithyBusinessMetric;
@@ -802,6 +807,20 @@ public final class aws/smithy/kotlin/runtime/hashing/Crc32cKt {
 	public static final fun crc32c ([B)I
 }
 
+public final class aws/smithy/kotlin/runtime/hashing/Crc64Nvme : aws/smithy/kotlin/runtime/hashing/HashFunction {
+	public fun <init> ()V
+	public fun digest ()[B
+	public final fun digestValue-s-VKNKU ()J
+	public fun getBlockSizeBytes ()I
+	public fun getDigestSizeBytes ()I
+	public fun reset ()V
+	public fun update ([BII)V
+}
+
+public final class aws/smithy/kotlin/runtime/hashing/Crc64NvmeKt {
+	public static final fun crc64Nvme ([B)J
+}
+
 public final class aws/smithy/kotlin/runtime/hashing/EcdsaJVMKt {
 	public static final fun ecdsaSecp256r1 ([B[B)[B
 }
@@ -888,6 +907,52 @@ public abstract class aws/smithy/kotlin/runtime/hashing/Sha256Base : aws/smithy/
 
 public final class aws/smithy/kotlin/runtime/hashing/Sha256Kt {
 	public static final fun sha256 ([B)[B
+}
+
+public final class aws/smithy/kotlin/runtime/hashing/Sha512 : aws/smithy/kotlin/runtime/hashing/Sha512Base {
+	public fun <init> ()V
+	public fun digest ()[B
+	public fun reset ()V
+	public fun update ([BII)V
+}
+
+public abstract class aws/smithy/kotlin/runtime/hashing/Sha512Base : aws/smithy/kotlin/runtime/hashing/HashFunction {
+	public fun <init> ()V
+	public fun getBlockSizeBytes ()I
+	public fun getDigestSizeBytes ()I
+}
+
+public final class aws/smithy/kotlin/runtime/hashing/Sha512Kt {
+	public static final fun sha512 ([B)[B
+}
+
+public final class aws/smithy/kotlin/runtime/hashing/XxHash128 : aws/smithy/kotlin/runtime/hashing/HashFunction {
+	public fun <init> ()V
+	public fun digest ()[B
+	public fun getBlockSizeBytes ()I
+	public fun getDigestSizeBytes ()I
+	public fun reset ()V
+	public fun update ([BII)V
+}
+
+public final class aws/smithy/kotlin/runtime/hashing/XxHash3 : aws/smithy/kotlin/runtime/hashing/HashFunction {
+	public fun <init> ()V
+	public fun digest ()[B
+	public final fun digestValue-s-VKNKU ()J
+	public fun getBlockSizeBytes ()I
+	public fun getDigestSizeBytes ()I
+	public fun reset ()V
+	public fun update ([BII)V
+}
+
+public final class aws/smithy/kotlin/runtime/hashing/XxHash64 : aws/smithy/kotlin/runtime/hashing/HashFunction {
+	public fun <init> ()V
+	public fun digest ()[B
+	public final fun digestValue-s-VKNKU ()J
+	public fun getBlockSizeBytes ()I
+	public fun getDigestSizeBytes ()I
+	public fun reset ()V
+	public fun update ([BII)V
 }
 
 public final class aws/smithy/kotlin/runtime/io/CloseableKt {
