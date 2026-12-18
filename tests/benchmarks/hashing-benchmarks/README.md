@@ -17,7 +17,8 @@ Each benchmark processes a random payload of 64 B, 1 KiB, and 1 MiB:
 
 * `HashFunctionBenchmark` — a single `update` followed by `digest`
 * `HmacBenchmark` — HMAC with a 32-byte key over MD5, SHA-1, and SHA-256
-* `EcdsaBenchmark` — an ECDSA secp256r1 signature (DER) with a fixed private key
+* `EcdsaBenchmark` — an ECDSA secp256r1 signature (DER) with a fixed private key. On the JVM, `runtime` also generates a
+  throwaway key pair on each call, so it measures more than signing
 
 ## Implementations
 
@@ -30,9 +31,9 @@ Every benchmark is parameterized by `implementation`:
 For `pure`, HMAC precomputes the key pads once per key (`pureHmacMd5` / `pureHmacSha1` / `pureHmacSha256`), while
 `runtime` calls `hmac()` per op.
 
-The `pure` MD5 and SHA-1 block functions are platform-specific (`jvm/src` and `native/src` in runtime-core): native is
-fastest with every round written out and the message words in locals, which the JVM's JIT handles worse than rolled
-loops.
+The `pure` MD5 and SHA-1 block functions are platform-specific (`jvm/src` and `nativeAndWeb/src` in runtime-core):
+native is fastest with every round written out and the message words in locals, which the JVM's JIT handles worse than
+rolled loops.
 
 The `pure` ECDSA arithmetic is written to be constant-time with respect to the private key and nonce. The exceptions,
 which leak only rare or public events, are listed on `pureEcdsaSecp256r1`.
