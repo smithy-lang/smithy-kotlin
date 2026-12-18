@@ -287,9 +287,9 @@ See the usage/help for different distributions provided: `python3 .github/script
 ## Kotlin/Wasm
 
 The `wasmJs` target is off by default; enable it for a build with `-Paws.kotlin.wasm=true` (every Gradle command below
-needs it). Runtime modules then opt in to the target individually (a `wasmJs/` or `nativeAndWeb/` source directory, or
-`aws.kotlin.wasmJs=true` in the module's own `gradle.properties`); see the `kmp-conventions` plugin in
-aws-kotlin-repo-tools.
+needs it). Modules with `common/`, `nativeAndWeb/` or `wasmJs/` sources then get the target. A module opts out with
+`aws.kotlin.wasmJs=false` in its own `gradle.properties` (as `runtime/crt-util` does); see the `kmp-conventions` plugin
+in aws-kotlin-repo-tools.
 
 To run a module's tests on Node.js:
 
