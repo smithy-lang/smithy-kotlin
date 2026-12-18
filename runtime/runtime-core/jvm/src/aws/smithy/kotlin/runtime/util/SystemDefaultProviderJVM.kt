@@ -5,7 +5,6 @@
 
 package aws.smithy.kotlin.runtime.util
 
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.io.internal.SdkDispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -38,33 +37,21 @@ internal actual object SystemDefaultProvider : PlatformProvider {
      * @param path fully qualified path encoded specifically to the target platform's filesystem.
      * @return contents of file or null if error (file does not exist, etc.)
      */
-    @OptIn(PlannedRemoval::class)
-    @Suppress("DEPRECATION")
     actual override suspend fun readFileOrNull(path: String): ByteArray? = withContext(SdkDispatchers.IO) {
         try {
-            readOrNull(path, readAll = true, mustExist = false)
+            readSystemFile(path)
         } catch (_: IOException) {
             null
         }
     }
 
-    @OptIn(PlannedRemoval::class)
-    @Deprecated("Use pathExists() instead", replaceWith = ReplaceWith("pathExists(path)"))
-    @Suppress("DEPRECATION")
-    actual override fun fileExists(path: String): Boolean = exists(path)
-
-    @OptIn(PlannedRemoval::class)
-    @Deprecated(
-        "Blocks the calling thread. Use writeFile() instead",
-        replaceWith = ReplaceWith("writeFile(path, data, writeType, mustExist, permissions)"),
-    )
-    actual override fun write(
+    actual override suspend fun writeFile(
         path: String,
         data: ByteArray,
         writeType: WriteType,
         mustExist: Boolean,
         permissions: String?,
-    ) {
+    ): Unit = withContext(SdkDispatchers.IO) {
         val file = File(path)
         val creating = !file.exists()
         if (creating && mustExist) throw IOException("$path does not exist and mustExist is set to true")

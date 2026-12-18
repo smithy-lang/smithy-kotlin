@@ -1,0 +1,6 @@
+{
+    "id": "8f245902-23e5-4019-bc5e-52cef458a96b",
+    "type": "misc",
+    "description": "**Breaking**: Upgrade to Kotlin 2.5.0",
+    "requiresMinorVersionBump": true
+}
