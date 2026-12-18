@@ -373,16 +373,24 @@ jobs:
         working-directory: ./smithy-kotlin
         shell: bash
         run: |
-          # wasmJs is opt-in and compile-only for now: many wasmJs actuals are still TODO() stubs.
-          # FIXME: crt-util depends on aws-crt-kotlin, which has no wasmJs artifact. Remove these -x flags once crt-util
-          # no longer gets a wasmJs target.
+          # wasmJs is opt-in. Many wasmJs actuals are still TODO() stubs, so most modules are compiled but not tested.
           ./gradlew \
             -Paws.kotlin.native=false \
             -Paws.kotlin.wasm=true \
             compileKotlinWasmJs \
-            compileTestKotlinWasmJs \
-            -x :runtime:crt-util:compileKotlinWasmJs \
-            -x :runtime:crt-util:compileTestKotlinWasmJs
+            compileTestKotlinWasmJs
+
+      - name: Test hashing on wasmJs
+        working-directory: ./smithy-kotlin
+        shell: bash
+        run: |
+          # FIXME: drop the --tests filter once the other runtime-core wasmJs stubs (gzip, host resolution, retries,
+          # platform file I/O) are implemented.
+          ./gradlew \
+            -Paws.kotlin.native=false \
+            -Paws.kotlin.wasm=true \
+            :runtime:runtime-core:wasmJsNodeTest \
+            --tests 'aws.smithy.kotlin.runtime.hashing.*'
 
       - name: Calculate duration
         id: end
