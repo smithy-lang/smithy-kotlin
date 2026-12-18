@@ -61,8 +61,16 @@ class FlexibleChecksumsRequestInterceptorSepTest {
         mapOf(
             "CRC32" to ("x-amz-checksum-crc32" to "i9aeUg=="),
             "CRC32C" to ("x-amz-checksum-crc32c" to "crUfeA=="),
+            "CRC64NVME" to ("x-amz-checksum-crc64nvme" to "OOJZ0D8xKts="),
             "SHA1" to ("x-amz-checksum-sha1" to "e1AsOh9IyGCa4hLN+2Od7jlnP14="),
             "SHA256" to ("x-amz-checksum-sha256" to "ZOyIygCyaOW6GjVnihtTFtIS9PNmskdyMlNKiuyjfzw="),
+            "SHA512" to (
+                "x-amz-checksum-sha512" to
+                    "t/eDuu2Cl/DbkXRiGE/08I5pwtXl95qUJgD5cl9Yzh8pwYE5v4CwbA//K900c4RS7PQMSIwip+PYDN9vnBwNRw=="
+                ),
+            "XXHASH64" to ("x-amz-checksum-xxhash64" to "xQCwyRKzdtg="),
+            "XXHASH3" to ("x-amz-checksum-xxhash3" to "tqy52Eo4/3Q="),
+            "XXHASH128" to ("x-amz-checksum-xxhash128" to "c1H4mBL5c4K5HQWzHgTdfw=="),
         ).forEach { (algorithm, expected) ->
             val request = send(bytesRequest(), algorithm = algorithm)
             assertEquals(expected.second, request.headers[expected.first], algorithm)

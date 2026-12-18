@@ -68,8 +68,13 @@ public fun ByteArray.hash(hashSupplier: HashSupplier): ByteArray = hash(hashSupp
 public fun String.toHashFunction(): HashFunction? = when (this.lowercase()) {
     "crc32" -> Crc32()
     "crc32c" -> Crc32c()
+    "crc64nvme" -> Crc64Nvme()
     "sha1" -> Sha1()
     "sha256" -> Sha256()
+    "sha512" -> Sha512()
+    "xxhash64" -> XxHash64()
+    "xxhash3" -> XxHash3()
+    "xxhash128" -> XxHash128()
     "md5" -> Md5()
     else -> null
 }
@@ -86,7 +91,7 @@ public fun String.toHashFunctionOrThrow(): HashFunction = toHashFunction() ?: th
 @InternalApi
 public val HashFunction.isSupportedForFlexibleChecksums: Boolean
     get() = when (this) {
-        is Crc32, is Crc32c, is Sha1, is Sha256 -> true
+        is Crc32, is Crc32c, is Crc64Nvme, is Sha1, is Sha256, is Sha512, is XxHash64, is XxHash3, is XxHash128 -> true
         else -> false
     }
 
@@ -105,8 +110,13 @@ public fun HashFunction.resolveChecksumAlgorithmHeaderName(): String {
     return when (this) {
         is Crc32 -> prefix + "crc32"
         is Crc32c -> prefix + "crc32c"
+        is Crc64Nvme -> prefix + "crc64nvme"
         is Sha1 -> prefix + "sha1"
         is Sha256 -> prefix + "sha256"
+        is Sha512 -> prefix + "sha512"
+        is XxHash64 -> prefix + "xxhash64"
+        is XxHash3 -> prefix + "xxhash3"
+        is XxHash128 -> prefix + "xxhash128"
         is Md5 -> "Content-MD5"
         else -> throw ClientException("Checksum algorithm is not supported: ${this::class.simpleName}")
     }
@@ -119,7 +129,12 @@ public fun HashFunction.resolveChecksumAlgorithmHeaderName(): String {
 public fun HashFunction.toBusinessMetric(): BusinessMetric = when (this) {
     is Crc32 -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_CRC32
     is Crc32c -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_CRC32C
+    is Crc64Nvme -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_CRC64
     is Sha1 -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_SHA1
     is Sha256 -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_SHA256
+    is Sha512 -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_SHA512
+    is XxHash64 -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_XXHASH64
+    is XxHash3 -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_XXHASH3
+    is XxHash128 -> SmithyBusinessMetric.FLEXIBLE_CHECKSUMS_REQ_XXHASH128
     else -> throw IllegalStateException("Checksum was calculated using an unsupported hash function: ${this::class.simpleName}")
 }

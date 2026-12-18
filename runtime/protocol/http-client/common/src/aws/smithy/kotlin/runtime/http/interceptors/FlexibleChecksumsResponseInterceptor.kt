@@ -28,9 +28,28 @@ import kotlin.coroutines.coroutineContext
 internal val CHECKSUM_HEADER_VALIDATION_PRIORITY_LIST: List<String> = listOf(
     "x-amz-checksum-crc32c",
     "x-amz-checksum-crc32",
+    "x-amz-checksum-crc64nvme",
+    "x-amz-checksum-xxhash64",
+    "x-amz-checksum-xxhash3",
+    "x-amz-checksum-xxhash128",
     "x-amz-checksum-sha1",
     "x-amz-checksum-sha256",
+    "x-amz-checksum-sha512",
 )
+
+/**
+ * Execution context attributes which describe response checksum validation
+ */
+public object ResponseChecksumAttributes {
+    /**
+     * The name of the response header (e.g., `x-amz-checksum-crc32`) holding the checksum which the SDK validates
+     * the response body against. Absent if the response was not validated.
+     *
+     * Streaming response bodies are validated when they are read to the end, after the operation returns. A
+     * [ChecksumMismatchException] is thrown at that point if the checksums do not match.
+     */
+    public val ValidatedChecksumHeader: AttributeKey<String> = AttributeKey("ChecksumHeaderValidated")
+}
 
 /**
  * Handles response checksums.
@@ -39,7 +58,8 @@ internal val CHECKSUM_HEADER_VALIDATION_PRIORITY_LIST: List<String> = listOf(
  * streamed to the user. The checksum is validated after the user has consumed the entire body using a checksum validating body.
  * Otherwise, the checksum if calculated all at once.
  *
- * Users can check which checksum was validated by referencing the `ResponseChecksumValidated` execution context variable.
+ * Users can check which checksum was validated by reading [ResponseChecksumAttributes.ValidatedChecksumHeader] from the
+ * execution context.
  *
  * @param responseValidationRequired Model sourced flag indicating if the checksum validation is mandatory.
  * @param responseChecksumValidation Configuration option that determines when checksum validation should be done.
@@ -60,7 +80,7 @@ public open class FlexibleChecksumsResponseInterceptor(
     @InternalApi
     public companion object {
         // The name of the checksum header which was validated. If `null`, validation was not performed.
-        public val ChecksumHeaderValidated: AttributeKey<String> = AttributeKey("ChecksumHeaderValidated")
+        public val ChecksumHeaderValidated: AttributeKey<String> = ResponseChecksumAttributes.ValidatedChecksumHeader
     }
 
     private val candidateHeaders: List<String> = responseAlgorithms
