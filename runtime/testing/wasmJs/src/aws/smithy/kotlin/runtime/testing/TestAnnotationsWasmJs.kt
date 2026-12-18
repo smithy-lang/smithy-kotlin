@@ -5,6 +5,8 @@
 
 package aws.smithy.kotlin.runtime.testing
 
+// Effectively ignored on Kotlin/Wasm: kotlin-test has no class-level lifecycle annotations there (BeforeClass /
+// AfterClass are Native-only), so annotated functions do not run. This is fine because only JVM tests use them.
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
 public actual annotation class BeforeAll
@@ -13,10 +15,13 @@ public actual annotation class BeforeAll
 @Retention(AnnotationRetention.RUNTIME)
 public actual annotation class AfterAll
 
+// No-op on Kotlin/Wasm
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
 public actual annotation class IgnoreNative
 
+// Effectively ignored on Kotlin/Wasm. This is fine because we only use this to enable non-static @BeforeAll/@AfterAll
+// methods on JVM.
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
 public actual annotation class TestInstance(actual val value: TestLifecycle)

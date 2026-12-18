@@ -65,6 +65,12 @@ subprojects {
             all {
                 languageSettings.optIn("kotlin.RequiresOptIn")
             }
+
+            // Kotlin/Wasm JS interop (js(), JsAny, Promise, ...) requires opt-in; these source sets only exist in
+            // modules that enable the wasmJs target
+            matching { it.name == "wasmJsMain" || it.name == "wasmJsTest" }.configureEach {
+                languageSettings.optIn("kotlin.js.ExperimentalWasmJsInterop")
+            }
         }
 
         targets.withType<KotlinNativeTarget>().all {
@@ -80,6 +86,13 @@ subprojects {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_1_8)
             freeCompilerArgs.add("-Xjdk-release=1.8")
+            freeCompilerArgs.add("-Xexpect-actual-classes")
+        }
+    }
+
+    // Kotlin/Wasm (wasmJs) compilations use this task type; only present in modules that enable the wasmJs target
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.Kotlin2JsCompile> {
+        compilerOptions {
             freeCompilerArgs.add("-Xexpect-actual-classes")
         }
     }
