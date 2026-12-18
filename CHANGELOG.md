@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.20] - 12/16/2026
+
+### Fixes
+* Fix `CrtHttpEngine` failing response body reads with a false `SOCKET_TIMEOUT` when the body is read from a coroutine that uses virtual time, such as `runTest`
+* Write primitive values as text in the XML map serializer, which previously wrote an empty tag for them
+
+## [1.7.19] - 12/09/2026
+
+### Fixes
+* The OkHttp, OkHttp4, and CRT engines now fail requests with a `ClientException` when the selected proxy URL uses a scheme other than `http` (for example `https://` from a custom `ProxySelector` or the `HTTPS_PROXY` environment variable), instead of connecting to the proxy without TLS. Configurations that previously used such a URL must switch to an `http://` proxy URL. Requests to HTTPS endpoints through an `http://` proxy are unaffected and remain encrypted
+* Fix response checksum validation for response bodies read again after reaching the end. A matching checksum no longer throws `ChecksumMismatchException` on later reads, and a mismatch now throws the same exception on every later read
+* Enforce `socketReadTimeout` and `socketWriteTimeout` in `CrtHttpEngine`. A request whose response stalls, or whose body can't be sent, for longer than the matching timeout now fails with a retryable `HttpException` (`SOCKET_TIMEOUT`) instead of waiting forever
+
 ## [1.7.18] - 11/30/2026
 
 ### Features
