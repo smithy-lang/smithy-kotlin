@@ -8,8 +8,10 @@ package aws.smithy.kotlin.runtime.auth.awssigning.internal
 import aws.smithy.kotlin.runtime.ClientException
 import aws.smithy.kotlin.runtime.InternalApi
 import aws.smithy.kotlin.runtime.PlannedRemoval
+import aws.smithy.kotlin.runtime.auth.awscredentials.Credentials
 import aws.smithy.kotlin.runtime.auth.awssigning.*
 import aws.smithy.kotlin.runtime.http.*
+import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.http.request.HttpRequestBuilder
 import aws.smithy.kotlin.runtime.io.SdkBuffer
 import kotlin.coroutines.CoroutineContext
@@ -107,4 +109,36 @@ public fun HttpRequestBuilder.setAwsChunkedBody(
 
         else -> throw ClientException("HttpBody type is not supported")
     }
+}
+
+/**
+ * Encode a request which is not signed with `aws-chunked` content encoding and an unsigned trailer, as described by
+ * [HashSpecification.StreamingUnsignedPayloadWithTrailers]. This sets the aws-chunked headers, sets
+ * `x-amz-content-sha256` to `STREAMING-UNSIGNED-PAYLOAD-TRAILER` and wraps the body so that [trailingHeaders] are
+ * written after the last chunk.
+ */
+@InternalApi
+public fun HttpRequestBuilder.setUnsignedAwsChunkedEncoding(
+    trailingHeaders: DeferredHeaders,
+    coroutineContext: CoroutineContext,
+) {
+    setAwsChunkedHeaders()
+    headers["x-amz-content-sha256"] = HashSpecification.StreamingUnsignedPayloadWithTrailers.hash
+    setAwsChunkedBody(UnusedSigner, UnsignedChunksConfig, ByteArray(0), trailingHeaders, coroutineContext)
+}
+
+// Unsigned chunks and trailers are never signed, so the signer, region, service and credentials are never read
+private val UnsignedChunksConfig = AwsSigningConfig {
+    region = ""
+    service = ""
+    credentials = Credentials("", "")
+    hashSpecification = HashSpecification.StreamingUnsignedPayloadWithTrailers
+}
+
+private object UnusedSigner : AwsSigner {
+    override suspend fun sign(request: HttpRequest, config: AwsSigningConfig): AwsSigningResult<HttpRequest> = error("Unsigned aws-chunked bodies are not signed")
+
+    override suspend fun signChunk(chunkBody: ByteArray, prevSignature: ByteArray, config: AwsSigningConfig): AwsSigningResult<Unit> = error("Unsigned aws-chunked bodies are not signed")
+
+    override suspend fun signChunkTrailer(trailingHeaders: Headers, prevSignature: ByteArray, config: AwsSigningConfig): AwsSigningResult<Unit> = error("Unsigned aws-chunked bodies are not signed")
 }
