@@ -1,5 +1,0 @@
-{
-    "id": "a735c6e1-0c19-4fe4-bfa5-2d6ac629d04c",
-    "type": "bugfix",
-    "description": "Fix response checksum validation for response bodies read again after reaching the end. A matching checksum no longer throws `ChecksumMismatchException` on later reads, and a mismatch now throws the same exception on every later read"
-}
