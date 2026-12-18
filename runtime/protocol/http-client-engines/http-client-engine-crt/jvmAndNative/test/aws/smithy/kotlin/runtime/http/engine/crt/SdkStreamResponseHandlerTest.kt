@@ -18,6 +18,7 @@ import aws.smithy.kotlin.runtime.io.readAll
 import aws.smithy.kotlin.runtime.io.readToBuffer
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -571,6 +573,31 @@ class SdkStreamResponseHandlerTest {
         val resp = handler.waitForResponse(sendProgress)
         assertEquals(HttpStatusCode.OK, resp.status)
         assertEquals(61.seconds.inWholeMilliseconds, currentTime)
+        assertEquals(0, mockConn.shutdownCount)
+    }
+
+    @Test
+    fun testBodyReadTimeoutUsesRealTimeForEngineCall() = runTest {
+        // An engine's call context has no dispatcher, like CrtHttpEngine's. The reader runs on the test dispatcher,
+        // whose virtual clock must not fire the read timeout while CRT delivers data on another thread.
+        val handler = SdkStreamResponseHandler(mockConn, EmptyCoroutineContext, DEFAULT_WINDOW_SIZE_BYTES, 5.seconds)
+        val stream = MockHttpStream(200)
+        val headers = listOf(HttpHeader("Content-Length", "10"))
+        handler.onResponseHeaders(stream, 200, HttpHeaderBlock.MAIN.blockType, headers)
+        handler.onResponseHeadersDone(stream, HttpHeaderBlock.MAIN.blockType)
+
+        val resp = handler.waitForResponse()
+        val respChan = (resp.body as HttpBody.ChannelContent).readFrom()
+
+        launch(Dispatchers.Default) {
+            delay(200.milliseconds)
+            handler.onResponseBody(stream, byteArrayBuffer("chunk".encodeToByteArray()))
+            delay(200.milliseconds)
+            handler.onResponseBody(stream, byteArrayBuffer("chunk".encodeToByteArray()))
+            handler.onResponseComplete(stream, 0)
+        }
+
+        assertEquals("chunk".repeat(2), respChan.readToBuffer().readUtf8())
         assertEquals(0, mockConn.shutdownCount)
     }
 }
