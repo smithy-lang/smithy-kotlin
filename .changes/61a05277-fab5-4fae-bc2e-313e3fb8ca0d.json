@@ -1,0 +1,6 @@
+{
+    "id": "61a05277-fab5-4fae-bc2e-313e3fb8ca0d",
+    "type": "misc",
+    "description": "**Breaking**: Remove the `macosX64` Kotlin/Native target, which Kotlin 2.5.0 no longer supports. smithy-kotlin no longer publishes `macosX64` artifacts; consumers targeting `macosX64` must remove that target",
+    "requiresMinorVersionBump": true
+}
