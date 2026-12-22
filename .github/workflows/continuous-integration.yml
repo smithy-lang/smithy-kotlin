@@ -384,13 +384,14 @@ jobs:
         working-directory: ./smithy-kotlin
         shell: bash
         run: |
-          # FIXME: drop the --tests filters once the other runtime-core wasmJs stubs (gzip, host resolution, retries,
-          # platform file I/O) are implemented.
+          # FIXME: drop the --tests filters once the other runtime-core wasmJs stubs (gzip, retries, platform file
+          # I/O) are implemented.
           ./gradlew \
             -Paws.kotlin.native=false \
             -Paws.kotlin.wasm=true \
             :runtime:runtime-core:wasmJsNodeTest \
             --tests 'aws.smithy.kotlin.runtime.hashing.*' \
+            --tests 'aws.smithy.kotlin.runtime.net.*' \
             --tests 'aws.smithy.kotlin.runtime.util.SystemDefaultProviderWasmJsTest'
 
       - name: Calculate duration
