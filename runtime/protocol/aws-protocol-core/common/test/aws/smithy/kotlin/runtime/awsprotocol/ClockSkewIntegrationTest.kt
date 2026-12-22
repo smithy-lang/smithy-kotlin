@@ -6,14 +6,19 @@ package aws.smithy.kotlin.runtime.awsprotocol
 
 import aws.smithy.kotlin.runtime.SdkBaseException
 import aws.smithy.kotlin.runtime.ServiceErrorMetadata
+import aws.smithy.kotlin.runtime.auth.awssigning.AwsSigningAttributes
 import aws.smithy.kotlin.runtime.client.ProtocolRequestInterceptorContext
+import aws.smithy.kotlin.runtime.client.ProtocolResponseInterceptorContext
 import aws.smithy.kotlin.runtime.client.ResponseInterceptorContext
+import aws.smithy.kotlin.runtime.collections.get
 import aws.smithy.kotlin.runtime.http.*
 import aws.smithy.kotlin.runtime.http.interceptors.HttpInterceptor
 import aws.smithy.kotlin.runtime.http.operation.*
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.http.request.HttpRequestBuilder
+import aws.smithy.kotlin.runtime.http.request.toBuilder
 import aws.smithy.kotlin.runtime.http.response.HttpResponse
+import aws.smithy.kotlin.runtime.http.response.copy
 import aws.smithy.kotlin.runtime.httptest.TestEngine
 import aws.smithy.kotlin.runtime.io.SdkSource
 import aws.smithy.kotlin.runtime.io.source
@@ -25,10 +30,13 @@ import aws.smithy.kotlin.runtime.time.Clock
 import aws.smithy.kotlin.runtime.time.Instant
 import aws.smithy.kotlin.runtime.time.TimestampFormat
 import aws.smithy.kotlin.runtime.time.until
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -48,9 +56,8 @@ class ClockSkewIntegrationTest {
     }
 
     /**
-     * Simulates signing by computing the effective signing time (client clock + skew) and sharing it with the mock
-     * engine via [SkewServer.lastSigningTime]. Also stamps `x-amz-date` on the request so the mock engine can validate
-     * it.
+     * Simulates signing by reading the same signing clock used by the real signer and sharing its time with the mock
+     * engine via [SkewServer.lastSigningTime].
      */
     private class MockSigningInterceptor(
         private val clock: Clock,
@@ -59,9 +66,13 @@ class ClockSkewIntegrationTest {
         override suspend fun modifyBeforeSigning(
             context: ProtocolRequestInterceptorContext<Any, HttpRequest>,
         ): HttpRequest {
-            val skew = context.executionContext.getOrNull(HttpOperationContext.ClockSkew) ?: Duration.ZERO
-            server.lastSigningTime = clock.now() + skew
-            return context.protocolRequest
+            server.lastSigningTime = context.executionContext
+                .getOrNull(AwsSigningAttributes.SigningClock)
+                ?.now()
+                ?: clock.now()
+            return context.protocolRequest.toBuilder().apply {
+                headers["x-amz-date"] = server.lastSigningTime.format(TimestampFormat.ISO_8601_CONDENSED)
+            }.build()
         }
     }
 
@@ -81,7 +92,12 @@ class ClockSkewIntegrationTest {
         }
     }
 
-    private class SkewServer(var serverTime: Instant) {
+    private class SkewServer(
+        private val clientTime: Instant,
+        var serverTime: Instant,
+        var responseTime: Instant = clientTime,
+    ) {
+        var acceptAll: Boolean = false
         var attempts = 0
             private set
         var lastSigningTime: Instant = Instant.fromEpochSeconds(0)
@@ -98,7 +114,7 @@ class ClockSkewIntegrationTest {
                 val diff = reqTime.until(server.serverTime)
 
                 val dateHeader = server.serverTime.format(TimestampFormat.RFC_5322)
-                val (status, body) = if (diff.absoluteValue > 4.minutes) {
+                val (status, body) = if (!server.acceptAll && diff.absoluteValue > 4.minutes) {
                     HttpStatusCode(403, "Forbidden") to """{"__type":"RequestTimeTooSkewed","message":"skewed"}"""
                 } else {
                     HttpStatusCode.OK to "{}"
@@ -111,16 +127,18 @@ class ClockSkewIntegrationTest {
                     override val isOneShot: Boolean get() = false
                 }
                 val resp = HttpResponse(status, Headers { append("Date", dateHeader) }, httpBody)
-                HttpCall(request, resp, Instant.now(), Instant.now())
+                HttpCall(request, resp, clientTime, responseTime)
             }
             return SdkHttpClient(engine)
         }
     }
 
     private fun buildOp(
-        clockSkewInterceptor: ClockSkewInterceptor,
+        clockSkewInterceptor: ClockSkewInterceptor?,
         server: SkewServer,
         maxAttempts: Int = 3,
+        beforeClockSkewInterceptor: HttpInterceptor? = null,
+        afterClockSkewInterceptor: HttpInterceptor? = null,
     ): SdkHttpOperation<Unit, Unit> {
         val op = SdkHttpOperation.build<Unit, Unit> {
             serializeWith = object : HttpSerializer.NonStreaming<Unit> {
@@ -151,7 +169,9 @@ class ClockSkewIntegrationTest {
         // the skew interceptor sees the error result. ClockSkewInterceptor must run before MockSigningInterceptor in
         // modifyBeforeSigning so the skew is applied to context before the mock signer captures the signing time.
         op.interceptors.add(MockErrorInterceptor())
-        op.interceptors.add(clockSkewInterceptor)
+        beforeClockSkewInterceptor?.let(op.interceptors::add)
+        clockSkewInterceptor?.let(op.interceptors::add)
+        afterClockSkewInterceptor?.let(op.interceptors::add)
         op.interceptors.add(MockSigningInterceptor(testClock, server))
 
         return op
@@ -163,7 +183,7 @@ class ClockSkewIntegrationTest {
      */
     @Test
     fun testNoSkew() = runTest {
-        val server = SkewServer(clientTime)
+        val server = SkewServer(clientTime, clientTime)
         val client = server.buildClient()
         val interceptor = ClockSkewInterceptor(testClock)
 
@@ -177,12 +197,12 @@ class ClockSkewIntegrationTest {
      *
      * 1. 2 attempts. First attempt is skewed, retry with corrected offset succeeds.
      * 2. 1 attempt. Stored offset from op 1 is applied, first attempt succeeds.
-     * 3. 2 attempts. Server clock fixed, stale offset causes skew, retry heals.
+     * 3. Error. Server clock fixed, stale offset causes skew and is healed without a retry.
      * 4. 1 attempt. Healed offset sticks, first attempt succeeds.
      */
     @Test
     fun testSkewCorrectionWithRetries() = runTest {
-        val server = SkewServer(clientTime - 5.minutes)
+        val server = SkewServer(clientTime, clientTime - 5.minutes)
         val client = server.buildClient()
         val interceptor = ClockSkewInterceptor(testClock)
 
@@ -195,11 +215,14 @@ class ClockSkewIntegrationTest {
         buildOp(interceptor, server).roundTrip(client, Unit)
         assertEquals(1, server.attempts)
 
-        // Op 3: server clock fixed, stale offset causes a retry then heals
-        server.serverTime = clientTime
+        // Op 3: server clock fixed, stale offset causes an error and is healed without a retry
+        server.responseTime = clientTime + 1.minutes
+        server.serverTime = server.responseTime
         server.reset()
-        buildOp(interceptor, server).roundTrip(client, Unit)
-        assertEquals(2, server.attempts)
+        assertFailsWith<ClockSkewTooGreatException> {
+            buildOp(interceptor, server).roundTrip(client, Unit)
+        }
+        assertEquals(1, server.attempts)
 
         // Op 4: healed offset sticks
         server.reset()
@@ -218,7 +241,7 @@ class ClockSkewIntegrationTest {
      */
     @Test
     fun testSkewCorrectionWithoutRetries() = runTest {
-        val server = SkewServer(clientTime - 5.minutes)
+        val server = SkewServer(clientTime, clientTime - 5.minutes)
         val client = server.buildClient()
         val interceptor = ClockSkewInterceptor(testClock)
 
@@ -234,7 +257,8 @@ class ClockSkewIntegrationTest {
         assertEquals(1, server.attempts)
 
         // Op 3: server clock fixed, stale offset causes skew, fails but heals
-        server.serverTime = clientTime
+        server.responseTime = clientTime + 1.minutes
+        server.serverTime = server.responseTime
         server.reset()
         assertFailsWith<ClockSkewTooGreatException> {
             buildOp(interceptor, server, maxAttempts = 1).roundTrip(client, Unit)
@@ -245,5 +269,286 @@ class ClockSkewIntegrationTest {
         server.reset()
         buildOp(interceptor, server, maxAttempts = 1).roundTrip(client, Unit)
         assertEquals(1, server.attempts)
+    }
+
+    @Test
+    fun testSuccessfulResponseSilentlyHealsStaleSkew() = runTest {
+        val server = SkewServer(clientTime, clientTime - 5.minutes)
+        val client = server.buildClient()
+        val interceptor = ClockSkewInterceptor(testClock)
+
+        buildOp(interceptor, server).roundTrip(client, Unit)
+
+        server.responseTime = clientTime + 1.minutes
+        server.serverTime = server.responseTime
+        server.acceptAll = true
+        server.reset()
+        buildOp(interceptor, server).roundTrip(client, Unit)
+        assertEquals(clientTime - 5.minutes, server.lastSigningTime)
+        assertEquals(1, server.attempts)
+
+        server.acceptAll = false
+        server.reset()
+        buildOp(interceptor, server).roundTrip(client, Unit)
+        assertEquals(clientTime, server.lastSigningTime)
+        assertEquals(1, server.attempts)
+    }
+
+    @Test
+    fun testClockSkewCorrectionCanBeDisabled() = runTest {
+        val server = SkewServer(clientTime, clientTime - 5.minutes)
+        val client = server.buildClient()
+
+        assertFailsWith<ClockSkewTooGreatException> {
+            buildOp(null, server).roundTrip(client, Unit)
+        }
+        assertEquals(1, server.attempts)
+        assertEquals(clientTime, server.lastSigningTime)
+    }
+
+    @Test
+    fun testLatestResponseHeadersWinAcrossConcurrentOperations() = runTest {
+        val interceptor = ClockSkewInterceptor(testClock)
+        val earlierResponseReachedClockSkew = CompletableDeferred<Unit>()
+        val releaseEarlierResponse = CompletableDeferred<Unit>()
+        val pauseBeforeClockSkew = object : HttpInterceptor {
+            override suspend fun modifyBeforeDeserialization(
+                context: ProtocolResponseInterceptorContext<Any, HttpRequest, HttpResponse>,
+            ): HttpResponse {
+                earlierResponseReachedClockSkew.complete(Unit)
+                releaseEarlierResponse.await()
+                return context.protocolResponse
+            }
+        }
+
+        val earlierServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
+        val earlierOperation = async {
+            buildOp(interceptor, earlierServer, beforeClockSkewInterceptor = pauseBeforeClockSkew)
+                .roundTrip(earlierServer.buildClient(), Unit)
+        }
+        earlierResponseReachedClockSkew.await()
+
+        val latestResponseTime = clientTime + 1.minutes
+        val latestServer = SkewServer(
+            clientTime,
+            serverTime = latestResponseTime + 7.minutes,
+            responseTime = latestResponseTime,
+        ).apply { acceptAll = true }
+        buildOp(interceptor, latestServer).roundTrip(latestServer.buildClient(), Unit)
+
+        releaseEarlierResponse.complete(Unit)
+        earlierOperation.await()
+
+        val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        buildOp(interceptor, observer).roundTrip(observer.buildClient(), Unit)
+        assertEquals(clientTime + 7.minutes, observer.lastSigningTime)
+    }
+
+    @Test
+    fun testOperationSkewIsSeededBeforeRetryLoopContinues() = runTest {
+        val interceptor = ClockSkewInterceptor(testClock)
+        val warmupServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
+        buildOp(interceptor, warmupServer).roundTrip(warmupServer.buildClient(), Unit)
+
+        var skewSeenInRetryLoop: Duration? = null
+        val captureSkew = object : HttpInterceptor {
+            override suspend fun modifyBeforeRetryLoop(
+                context: ProtocolRequestInterceptorContext<Any, HttpRequest>,
+            ): HttpRequest {
+                skewSeenInRetryLoop = context.executionContext.getOrNull(HttpOperationContext.ClockSkew)
+                return context.protocolRequest
+            }
+        }
+        val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        buildOp(interceptor, observer, afterClockSkewInterceptor = captureSkew)
+            .roundTrip(observer.buildClient(), Unit)
+
+        assertEquals(5.minutes, skewSeenInRetryLoop)
+    }
+
+    @Test
+    fun testConcurrentOperationCannotChangeSnapshot() = runTest {
+        val interceptor = ClockSkewInterceptor(testClock)
+        val warmupServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
+        buildOp(interceptor, warmupServer).roundTrip(warmupServer.buildClient(), Unit)
+
+        val snapshotTaken = CompletableDeferred<Unit>()
+        val releaseOperation = CompletableDeferred<Unit>()
+        val pauseAfterSnapshot = object : HttpInterceptor {
+            override suspend fun modifyBeforeRetryLoop(
+                context: ProtocolRequestInterceptorContext<Any, HttpRequest>,
+            ): HttpRequest {
+                assertEquals(5.minutes, context.executionContext[HttpOperationContext.ClockSkew])
+                snapshotTaken.complete(Unit)
+                releaseOperation.await()
+                return context.protocolRequest
+            }
+        }
+
+        val firstServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
+        val firstOperation = async {
+            buildOp(interceptor, firstServer, afterClockSkewInterceptor = pauseAfterSnapshot)
+                .roundTrip(firstServer.buildClient(), Unit)
+        }
+        snapshotTaken.await()
+
+        val concurrentResponseTime = clientTime + 1.minutes
+        val concurrentServer = SkewServer(
+            clientTime,
+            serverTime = concurrentResponseTime + 7.minutes,
+            responseTime = concurrentResponseTime,
+        ).apply { acceptAll = true }
+        buildOp(interceptor, concurrentServer).roundTrip(concurrentServer.buildClient(), Unit)
+
+        releaseOperation.complete(Unit)
+        firstOperation.await()
+        assertEquals(clientTime + 5.minutes, firstServer.lastSigningTime)
+
+        val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        buildOp(interceptor, observer).roundTrip(observer.buildClient(), Unit)
+        assertEquals(clientTime + 7.minutes, observer.lastSigningTime)
+    }
+
+    @Test
+    fun testClientSkewIsNotSharedAcrossInterceptorInstances() = runTest {
+        val firstInterceptor = ClockSkewInterceptor(testClock)
+        val skewedServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
+        buildOp(firstInterceptor, skewedServer).roundTrip(skewedServer.buildClient(), Unit)
+
+        val secondInterceptor = ClockSkewInterceptor(testClock)
+        val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        buildOp(secondInterceptor, observer).roundTrip(observer.buildClient(), Unit)
+
+        assertEquals(clientTime, observer.lastSigningTime)
+    }
+
+    @Test
+    fun testInvalidCandidatePreservesOperationAndClientSkew() = runTest {
+        val interceptor = ClockSkewInterceptor(testClock)
+        val warmupServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
+        buildOp(interceptor, warmupServer).roundTrip(warmupServer.buildClient(), Unit)
+
+        val invalidServer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        val invalidClient = SdkHttpClient(
+            TestEngine { _, request ->
+                val headers = Headers {
+                    append("Date", (clientTime + 7.minutes).format(TimestampFormat.RFC_5322))
+                    append("Age", "0")
+                }
+                HttpCall(request, HttpResponse(HttpStatusCode.OK, headers, HttpBody.Empty), clientTime, clientTime)
+            },
+        )
+        val invalidOperation = buildOp(interceptor, invalidServer)
+        invalidOperation.roundTrip(invalidClient, Unit)
+        assertEquals(5.minutes, invalidOperation.context[HttpOperationContext.ClockSkew])
+
+        val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        buildOp(interceptor, observer).roundTrip(observer.buildClient(), Unit)
+        assertEquals(clientTime + 5.minutes, observer.lastSigningTime)
+    }
+
+    @Test
+    fun testAttemptCandidateDoesNotLeakIntoRetry() = runTest {
+        val interceptor = ClockSkewInterceptor(testClock)
+        val signingObserver = SkewServer(clientTime, clientTime)
+        var attempts = 0
+        val client = SdkHttpClient(
+            TestEngine { _, request ->
+                attempts++
+                val headers = if (attempts == 1) {
+                    Headers { append("Date", (clientTime + 5.minutes).format(TimestampFormat.RFC_5322)) }
+                } else {
+                    Headers.Empty
+                }
+                HttpCall(
+                    request,
+                    HttpResponse(HttpStatusCode.Forbidden, headers, HttpBody.Empty),
+                    clientTime,
+                    clientTime,
+                )
+            },
+        )
+        val operation = buildOp(interceptor, signingObserver)
+
+        assertFailsWith<ClockSkewTooGreatException> {
+            operation.roundTrip(client, Unit)
+        }
+        assertEquals(2, attempts)
+        assertEquals(5.minutes, operation.context[HttpOperationContext.ClockSkew])
+    }
+
+    @Test
+    fun testCandidateFromModifiedResponseIsUsedForRetry() = runTest {
+        val interceptor = ClockSkewInterceptor(testClock)
+        val copyResponse = object : HttpInterceptor {
+            override suspend fun modifyBeforeDeserialization(
+                context: ProtocolResponseInterceptorContext<Any, HttpRequest, HttpResponse>,
+            ): HttpResponse = context.protocolResponse.copy()
+        }
+        val server = SkewServer(clientTime, clientTime - 5.minutes)
+
+        buildOp(interceptor, server, beforeClockSkewInterceptor = copyResponse)
+            .roundTrip(server.buildClient(), Unit)
+
+        assertEquals(2, server.attempts)
+    }
+
+    @Test
+    fun testSigningClockObservesOperationSkewUpdates() = runTest {
+        val interceptor = ClockSkewInterceptor(testClock)
+        var initialSigningTime: Instant? = null
+        var updatedSigningTime: Instant? = null
+        val observeSigningClock = object : HttpInterceptor {
+            override suspend fun modifyBeforeSigning(
+                context: ProtocolRequestInterceptorContext<Any, HttpRequest>,
+            ): HttpRequest {
+                val signingClock = context.executionContext[AwsSigningAttributes.SigningClock]
+                initialSigningTime = signingClock.now()
+                context.executionContext[HttpOperationContext.ClockSkew] = 5.minutes
+                updatedSigningTime = signingClock.now()
+                return context.protocolRequest
+            }
+        }
+
+        val server = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        buildOp(interceptor, server, afterClockSkewInterceptor = observeSigningClock)
+            .roundTrip(server.buildClient(), Unit)
+
+        assertEquals(clientTime, initialSigningTime)
+        assertEquals(clientTime + 5.minutes, updatedSigningTime)
+    }
+
+    @Test
+    fun testCallerProvidedSigningClockTakesPrecedence() = runTest {
+        val explicitTime = clientTime + 7.minutes
+        val explicitClock = object : Clock {
+            override fun now(): Instant = explicitTime
+        }
+        val setExplicitClock = object : HttpInterceptor {
+            override suspend fun modifyBeforeSigning(
+                context: ProtocolRequestInterceptorContext<Any, HttpRequest>,
+            ): HttpRequest {
+                context.executionContext[AwsSigningAttributes.SigningClock] = explicitClock
+                return context.protocolRequest
+            }
+        }
+        val verifyExplicitClock = object : HttpInterceptor {
+            override suspend fun modifyBeforeSigning(
+                context: ProtocolRequestInterceptorContext<Any, HttpRequest>,
+            ): HttpRequest {
+                assertEquals(explicitTime, context.executionContext[AwsSigningAttributes.SigningClock].now())
+                assertNull(context.executionContext.getOrNull(HttpOperationContext.ClockSkewApproximateSigningTime))
+                return context.protocolRequest
+            }
+        }
+
+        val interceptor = ClockSkewInterceptor(testClock)
+        val server = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        buildOp(
+            interceptor,
+            server,
+            beforeClockSkewInterceptor = setExplicitClock,
+            afterClockSkewInterceptor = verifyExplicitClock,
+        ).roundTrip(server.buildClient(), Unit)
     }
 }
