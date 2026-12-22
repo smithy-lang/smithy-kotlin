@@ -15,7 +15,6 @@ import aws.smithy.kotlin.runtime.retries.policy.RetryPolicy
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
-import org.junit.jupiter.api.assertThrows
 import kotlin.test.*
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -25,7 +24,13 @@ class StandardRetryIntegrationTest {
     fun testIntegrationCases() = runTest {
         val testCases = standardRetryIntegrationTestCases.deserializeYaml(StandardRetryTestCase.serializer())
         testCases.forEach { (name, tc) ->
-            val tokenBucket = StandardRetryTokenBucket { maxCapacity = tc.given.initialRetryTokens }
+            // These cases follow the legacy retry spec, so use its cost model
+            val tokenBucket = StandardRetryTokenBucket {
+                maxCapacity = tc.given.initialRetryTokens
+                retryCost = 5
+                timeoutRetryCost = 10
+                useNewRetries = false
+            }
             val retryer = StandardRetryStrategy {
                 maxAttempts = tc.given.maxAttempts
                 this.tokenBucket = tokenBucket
@@ -52,7 +57,7 @@ class StandardRetryIntegrationTest {
                     assertEquals(Ok, result.getOrThrow().getOrThrow(), "Unexpected outcome for $name")
 
                 TestOutcome.MaxAttemptsExceeded -> {
-                    val e = assertThrows<HttpCodeException>("Expected exception for $name") {
+                    val e = assertFailsWith<HttpCodeException>("Expected exception for $name") {
                         result.getOrThrow()
                     }
 
@@ -60,7 +65,7 @@ class StandardRetryIntegrationTest {
                 }
 
                 TestOutcome.RetryQuotaExceeded -> {
-                    val e = assertThrows<HttpCodeException>("Expected exception for $name") {
+                    val e = assertFailsWith<HttpCodeException>("Expected exception for $name") {
                         result.getOrThrow()
                     }
 

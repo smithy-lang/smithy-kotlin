@@ -2,7 +2,7 @@
  * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
  * SPDX-License-Identifier: Apache-2.0
  */
-import org.jetbrains.dokka.gradle.tasks.DokkaGenerateTask
+import org.jetbrains.dokka.gradle.tasks.DokkaGeneratePublicationTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 /*
@@ -21,14 +21,22 @@ dependencies {
     compileOnly(libs.dokka.core)
 
     testImplementation(libs.jsoup)
-    testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotest.assertions.core.jvm)
-    testImplementation(libs.kotlin.test.junit5)
+    testImplementation(libs.kotlin.test)
 }
 
 tasks.test {
     useJUnitPlatform()
-    dependsOn(tasks.withType<DokkaGenerateTask>())
+
+    listOf("html", "markdown").forEach { format ->
+        val publicationTask = "dokkaGeneratePublication${format.replaceFirstChar(Char::titlecase)}"
+        val outputDir = tasks.named<DokkaGeneratePublicationTask>(publicationTask).flatMap { it.outputDirectory }
+
+        inputs.dir(outputDir).withPropertyName("dokka-$format").withPathSensitivity(PathSensitivity.RELATIVE)
+        jvmArgumentProviders.add(
+            CommandLineArgumentProvider { listOf("-Ddokka.$format.outputDir=${outputDir.get().asFile.absolutePath}") },
+        )
+    }
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {

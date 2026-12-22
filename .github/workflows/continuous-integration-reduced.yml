@@ -4,6 +4,8 @@ name: CI w/ reduced CRT Kotlin
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -60,6 +62,13 @@ jobs:
         with:
           working-directory: './aws-crt-kotlin'
 
+      - name: Install test JDK
+        id: test-jdk
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'corretto'
+          java-version: ${{ matrix.java-version }}
+
       - name: Configure JDK
         uses: actions/setup-java@v3
         with:
@@ -77,8 +86,12 @@ jobs:
       - name: Publish reduced CRT Kotlin to Maven Local
         working-directory: './aws-crt-kotlin'
         run: |
-          ./gradlew publishToMavenLocal # publish full size and reduced JARs
-          ./gradlew replaceMavenLocalFullSizeJars # reduce JARs become the default
+          ./gradlew publishToMavenLocal
+          # Branches that still publish reduced JARs with the "optimized" classifier need them copied over the full-size JARs
+          # TODO: Remove this check, and the replace step, once no aws-crt-kotlin branch registers replaceMavenLocalFullSizeJars
+          if ./gradlew -q tasks --all | grep -qE '^replaceMavenLocalFullSizeJars( |$)'; then
+            ./gradlew replaceMavenLocalFullSizeJars
+          fi
 
       # The checked out CRT Kotlin version might be a SNAPSHOT version e.g. in cross repo features (and include builds are off).
       - name: Depend on checked out CRT Kotlin version
@@ -92,7 +105,10 @@ jobs:
 
       - name: Build and Test Smithy Kotlin on JVM (with dependency on reduced CRT Kotlin)
         run: |
-          ./gradlew -Ptest.java.version=${{ matrix.java-version }} jvmTest --stacktrace
+          # Gradle doesn't search setup-java's tool cache for toolchains, so point it at the test JDK
+          ./gradlew \
+            -Porg.gradle.java.installations.paths=${{ steps.test-jdk.outputs.path }} \
+            -Ptest.java.version=${{ matrix.java-version }} jvmTest --stacktrace
 
       - name: Calculate duration
         id: end

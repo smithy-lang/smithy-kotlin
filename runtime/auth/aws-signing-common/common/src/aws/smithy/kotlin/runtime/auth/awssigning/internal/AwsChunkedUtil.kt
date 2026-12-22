@@ -7,7 +7,6 @@ package aws.smithy.kotlin.runtime.auth.awssigning.internal
 
 import aws.smithy.kotlin.runtime.ClientException
 import aws.smithy.kotlin.runtime.InternalApi
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.auth.awssigning.*
 import aws.smithy.kotlin.runtime.http.*
 import aws.smithy.kotlin.runtime.http.request.HttpRequestBuilder
@@ -75,26 +74,6 @@ public fun HttpRequestBuilder.setAwsChunkedHeaders() {
     )
     headers.remove("Content-Length") // Any precalculated Content-Length is no longer correct after we chunk the body up
 }
-
-/**
- * Update the HTTP body to use aws-chunked content encoding
- */
-@Deprecated(
-    "This overload causes `runBlocking` to be called without a CoroutineContext which leads to forgetting logging " +
-        "context. This overload will be removed in minor version 1.7.",
-    ReplaceWith(
-        "AwsChunkedSource(delegate, signer, signingConfig, previousSignature, trailingHeaders, coroutineContext)",
-        "kotlin.coroutines.coroutineContext",
-    ),
-)
-@PlannedRemoval(major = 1, minor = 7)
-@InternalApi
-public fun HttpRequestBuilder.setAwsChunkedBody(
-    signer: AwsSigner,
-    signingConfig: AwsSigningConfig,
-    signature: ByteArray,
-    trailingHeaders: DeferredHeaders,
-): Unit = setAwsChunkedBody(signer, signingConfig, signature, trailingHeaders, EmptyCoroutineContext)
 
 /**
  * Update the HTTP body to use aws-chunked content encoding

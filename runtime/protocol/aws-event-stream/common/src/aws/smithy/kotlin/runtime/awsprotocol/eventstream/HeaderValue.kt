@@ -10,7 +10,9 @@ import aws.smithy.kotlin.runtime.io.*
 import aws.smithy.kotlin.runtime.time.Instant
 import aws.smithy.kotlin.runtime.time.epochMilliseconds
 import aws.smithy.kotlin.runtime.time.fromEpochMilliseconds
-import aws.smithy.kotlin.runtime.util.Uuid
+
+// max header value length is 32,767 encoded bytes (INT16_MAX)
+internal const val MAX_HEADER_VALUE_BYTE_LEN = Short.MAX_VALUE.toInt()
 
 internal enum class HeaderType(val value: Byte) {
     TRUE(0),
@@ -76,7 +78,7 @@ public sealed class HeaderValue {
     public data class Timestamp(val value: Instant) : HeaderValue()
 
     @InternalApi
-    public data class Uuid(val value: aws.smithy.kotlin.runtime.util.Uuid) : HeaderValue()
+    public data class Uuid4(val value: kotlin.uuid.Uuid) : HeaderValue()
 
     /**
      * Encode a header value to [dest]
@@ -103,14 +105,14 @@ public sealed class HeaderValue {
             dest.writeLong(value)
         }
         is ByteArray -> {
+            check(value.size in 0..MAX_HEADER_VALUE_BYTE_LEN) { "HeaderValue ByteArray too long" }
             dest.writeHeader(HeaderType.BYTE_ARRAY)
-            check(value.size in 0..UShort.MAX_VALUE.toInt()) { "HeaderValue ByteArray too long" }
             dest.writeShort(value.size.toShort())
             dest.write(value)
         }
         is String -> {
             val bytes = value.encodeToByteArray()
-            check(bytes.size in 0..UShort.MAX_VALUE.toInt()) { "HeaderValue String too long" }
+            check(bytes.size in 0..MAX_HEADER_VALUE_BYTE_LEN) { "HeaderValue String too long" }
             dest.writeHeader(HeaderType.STRING)
             dest.writeShort(bytes.size.toShort())
             dest.write(bytes)
@@ -119,10 +121,12 @@ public sealed class HeaderValue {
             dest.writeHeader(HeaderType.TIMESTAMP)
             dest.writeLong(value.epochMilliseconds)
         }
-        is Uuid -> {
+        is Uuid4 -> {
             dest.writeHeader(HeaderType.UUID)
-            dest.writeLong(value.high)
-            dest.writeLong(value.low)
+            value.toLongs { msb, lsb ->
+                dest.writeLong(msb)
+                dest.writeLong(lsb)
+            }
         }
     }
 
@@ -151,9 +155,9 @@ public sealed class HeaderValue {
                     HeaderValue.Timestamp(Instant.fromEpochMilliseconds(epochMilli))
                 }
                 HeaderType.UUID -> {
-                    val high = source.readLong()
-                    val low = source.readLong()
-                    HeaderValue.Uuid(Uuid(high, low))
+                    val msb = source.readLong()
+                    val lsb = source.readLong()
+                    HeaderValue.Uuid4(kotlin.uuid.Uuid.fromLongs(msb, lsb))
                 }
             }
         }
@@ -187,7 +191,7 @@ public fun HeaderValue.expectByteArray(): ByteArray = checkNotNull((this as? Hea
 public fun HeaderValue.expectTimestamp(): Instant = checkNotNull((this as? HeaderValue.Timestamp)?.value) { "expected HeaderValue.Bool, found: $this" }
 
 @InternalApi
-public fun HeaderValue.expectUuid(): Uuid = checkNotNull((this as? HeaderValue.Uuid)?.value) { "expected HeaderValue.Bool, found: $this" }
+public fun HeaderValue.expectUuid4(): kotlin.uuid.Uuid = checkNotNull((this as? HeaderValue.Uuid4)?.value) { "expected HeaderValue.Uuid4, found: $this" }
 
 @InternalApi
 public fun <T> HeaderValue.expectEnumValue(fromValue: (String) -> T): T = fromValue(expectString())

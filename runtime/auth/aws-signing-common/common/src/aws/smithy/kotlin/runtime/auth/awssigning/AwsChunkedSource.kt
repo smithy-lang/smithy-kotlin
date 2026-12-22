@@ -5,7 +5,6 @@
 package aws.smithy.kotlin.runtime.auth.awssigning
 
 import aws.smithy.kotlin.runtime.InternalApi
-import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.auth.awssigning.internal.AwsChunkedReader
 import aws.smithy.kotlin.runtime.http.DeferredHeaders
 import aws.smithy.kotlin.runtime.io.SdkBuffer
@@ -36,22 +35,6 @@ public class AwsChunkedSource(
     trailingHeaders: DeferredHeaders = DeferredHeaders.Empty,
     private val coroutineContext: CoroutineContext,
 ) : SdkSource {
-    @Deprecated(
-        "This overload causes `runBlocking` to be called without a CoroutineContext which leads to forgetting " +
-            "logging context. This overload will be removed in minor version 1.7.",
-        ReplaceWith(
-            "AwsChunkedSource(delegate, signer, signingConfig, previousSignature, trailingHeaders, coroutineContext)",
-            "kotlin.coroutines.coroutineContext",
-        ),
-    )
-    @PlannedRemoval(major = 1, minor = 7)
-    public constructor(
-        delegate: SdkSource,
-        signer: AwsSigner,
-        signingConfig: AwsSigningConfig,
-        previousSignature: ByteArray,
-        trailingHeaders: DeferredHeaders = DeferredHeaders.Empty,
-    ) : this(delegate, signer, signingConfig, previousSignature, trailingHeaders, EmptyCoroutineContext)
 
     private val chunkReader = AwsChunkedReader(
         delegate.asStream(),

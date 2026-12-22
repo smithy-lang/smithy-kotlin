@@ -6,8 +6,11 @@
 package aws.smithy.kotlin.runtime.retries.delay
 
 import aws.smithy.kotlin.runtime.InternalApi
+import aws.smithy.kotlin.runtime.PlannedRemoval
 import aws.smithy.kotlin.runtime.retries.policy.RetryErrorType
 import aws.smithy.kotlin.runtime.util.DslFactory
+import aws.smithy.kotlin.runtime.util.PlatformEnvironProvider
+import aws.smithy.kotlin.runtime.util.PlatformProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -109,7 +112,8 @@ public class StandardRetryTokenBucket internal constructor(
          */
         override suspend fun scheduleRetry(reason: RetryErrorType): RetryToken {
             val size = when (reason) {
-                RetryErrorType.Transient, RetryErrorType.Throttling -> config.timeoutRetryCost
+                RetryErrorType.Throttling -> config.timeoutRetryCost
+                RetryErrorType.Transient -> if (config.useNewRetries) config.retryCost else config.timeoutRetryCost
                 else -> config.retryCost
             }
             checkoutCapacity(size)
@@ -142,6 +146,12 @@ public class StandardRetryTokenBucket internal constructor(
         public val useCircuitBreakerMode: Boolean = builder.useCircuitBreakerMode
 
         /**
+         * Whether [RetryErrorType.Transient] (timeout) retries are charged [retryCost]. When `false`, they are charged
+         * [timeoutRetryCost], as in the legacy cost model.
+         */
+        internal val useNewRetries: Boolean = builder.useNewRetries
+
+        /**
          * The amount of capacity to decrement for the initial try
          */
         public val initialTryCost: Int = builder.initialTryCost
@@ -163,18 +173,20 @@ public class StandardRetryTokenBucket internal constructor(
         public val refillUnitsPerSecond: Int = builder.refillUnitsPerSecond
 
         /**
-         * The amount of capacity to decrement for standard retries
+         * The amount of capacity to decrement for non-throttling retries, including timeouts
          */
         public val retryCost: Int = builder.retryCost
 
         /**
-         * The amount of capacity to decrement for timeout or throttling retries
+         * The amount of capacity to decrement for throttling retries. Also used for timeout retries when
+         * `useNewRetries` is `false`.
          */
         public val timeoutRetryCost: Int = builder.timeoutRetryCost
 
         @InternalApi
         override fun toBuilderApplicator(): RetryTokenBucket.Config.Builder.() -> Unit = {
             if (this is Builder) {
+                useNewRetries = this@Config.useNewRetries
                 useCircuitBreakerMode = this@Config.useCircuitBreakerMode
                 initialTryCost = this@Config.initialTryCost
                 initialTrySuccessIncrement = this@Config.initialTrySuccessIncrement
@@ -188,7 +200,25 @@ public class StandardRetryTokenBucket internal constructor(
         /**
          * A mutable builder for a [Config]
          */
-        public class Builder : RetryTokenBucket.Config.Builder {
+        public class Builder() : RetryTokenBucket.Config.Builder {
+            /**
+             * @param platform Ignored. Defaults do not depend on the environment.
+             */
+            @Deprecated(
+                "The platform is ignored. This constructor will be removed in a future release.",
+                ReplaceWith("Builder()"),
+            )
+            @PlannedRemoval(1, 9)
+            public constructor(
+                @Suppress("UNUSED_PARAMETER") platform: PlatformEnvironProvider = PlatformProvider.System,
+            ) : this()
+
+            /**
+             * Whether [RetryErrorType.Transient] (timeout) retries are charged [retryCost]. When `false`, they are
+             * charged [timeoutRetryCost], as in the legacy cost model. Defaults to `true`.
+             */
+            public var useNewRetries: Boolean = true
+
             /**
              * When `true`, indicates that attempts to acquire tokens or schedule retries should fail if all capacity
              * has been depleted. When `false`, calls to acquire tokens or schedule retries will delay until sufficient
@@ -222,14 +252,15 @@ public class StandardRetryTokenBucket internal constructor(
                 }
 
             /**
-             * The amount of capacity to decrement for standard retries
+             * The amount of capacity to decrement for non-throttling retries, including timeouts
              */
-            public var retryCost: Int = 5
+            public var retryCost: Int = 14
 
             /**
-             * The amount of capacity to decrement for timeout or throttling retries
+             * The amount of capacity to decrement for throttling retries. Also used for timeout retries when
+             * [useNewRetries] is `false`.
              */
-            public var timeoutRetryCost: Int = 10
+            public var timeoutRetryCost: Int = 5
         }
     }
 }

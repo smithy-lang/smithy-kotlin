@@ -9,13 +9,11 @@ import aws.smithy.kotlin.runtime.InternalApi
 import aws.smithy.kotlin.runtime.http.HttpCall
 import aws.smithy.kotlin.runtime.http.config.EngineFactory
 import aws.smithy.kotlin.runtime.http.engine.AlpnId
-import aws.smithy.kotlin.runtime.http.engine.HttpClientEngine
 import aws.smithy.kotlin.runtime.http.engine.HttpClientEngineBase
 import aws.smithy.kotlin.runtime.http.engine.TlsContext
 import aws.smithy.kotlin.runtime.http.engine.callContext
 import aws.smithy.kotlin.runtime.http.engine.internal.HttpClientMetrics
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
-import aws.smithy.kotlin.runtime.io.closeIfCloseable
 import aws.smithy.kotlin.runtime.net.TlsVersion
 import aws.smithy.kotlin.runtime.operation.ExecutionContext
 import aws.smithy.kotlin.runtime.time.Instant
@@ -55,16 +53,10 @@ public class OkHttpEngine private constructor(
         override val engineConstructor: (OkHttpEngineConfig.Builder.() -> Unit) -> OkHttpEngine = ::invoke
     }
 
-    // Create a single shared connection monitoring listener if idle polling is enabled
-    private val connectionMonitoringListener: EventListener? =
-        config.connectionIdlePollingInterval?.let {
-            ConnectionMonitoringEventListener(it)
-        }
-
     private val metrics = HttpClientMetrics(TELEMETRY_SCOPE, config.telemetryProvider)
     private val client: OkHttpClient by lazy {
         userProvidedClient?.withMetrics(metrics, config)
-            ?: config.buildClient(metrics, connectionMonitoringListener)
+            ?: config.buildClient(metrics)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -92,7 +84,6 @@ public class OkHttpEngine private constructor(
     }
 
     override fun shutdown() {
-        connectionMonitoringListener?.closeIfCloseable()
         metrics.close()
         if (userProvidedClient == null) {
             client.connectionPool.evictAll()
@@ -131,10 +122,11 @@ public fun OkHttpEngineConfig.buildClient(
         connectTimeout(config.connectTimeout.toJavaDuration())
         readTimeout(config.socketReadTimeout.toJavaDuration())
         writeTimeout(config.socketWriteTimeout.toJavaDuration())
+        config.pingInterval?.let { pingInterval(it.toJavaDuration()) }
 
         // use our own pool configured with the timeout settings taken from config
         val pool = ConnectionPool(
-            maxIdleConnections = 5, // The default from the no-arg ConnectionPool() constructor
+            maxIdleConnections = config.maxIdleConnections.toInt(),
             keepAliveDuration = config.connectionIdleTimeout.inWholeMilliseconds,
             TimeUnit.MILLISECONDS,
         )
@@ -174,6 +166,7 @@ public fun OkHttpEngineConfig.buildClient(
 
         dns(OkHttpDns(config.hostResolver))
 
+        addInterceptor(UnsupportedProxySchemeInterceptor)
         addInterceptor(MetricsInterceptor)
     }.build()
 }
@@ -187,6 +180,7 @@ private fun OkHttpClient.withMetrics(metrics: HttpClientMetrics, config: OkHttpE
             ),
         )
     }
+    addInterceptor(UnsupportedProxySchemeInterceptor)
     addInterceptor(MetricsInterceptor)
 }.build()
 
