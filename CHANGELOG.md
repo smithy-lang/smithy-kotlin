@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.8.0] - 12/22/2026
+
+### Features
+* (**runtime-core**) ⚠ **IMPORTANT**: Make the new retry behavior the default and remove the `SMITHY_NEW_RETRIES_2026` opt-in. `StandardRetryStrategy` and `AdaptiveRetryStrategy` now default to a 50 ms base delay, a scale factor of 2.0, a retry cost of 14 tokens (including timeouts), a throttling retry cost of 5 tokens, and long-polling backoff. `StandardRetryPolicy` now retries a service exception marked as throttling as a throttling error, whatever its error type. As a result, retryable errors modeled as throttling now back off from a 1 second base delay instead of 10 ms, and the default retry quota runs out after 35 server or client error retries instead of 100.
+* Add `IdentityProvider.invalidate` so that a caching provider can be told the identity it supplied was rejected by the target service, and publish the resolved identity and the provider that supplied it on the operation context
+* Add a resilient caching credentials provider implementing two-window refresh timing, static stability, rate-limited retry after a failed refresh, and immediate propagation of non-recoverable errors, with the applicable behavior selected per resolved credential
+
+### Fixes
+* Honor the full expiration stated by the wrapped provider in `CachedCredentialsProvider` instead of also capping it at `expireCredentialsAfter`. Credentials valid for longer than that value, which defaults to 15 minutes, were being re-resolved early
+
+### Documentation
+* Deprecate `CachedCredentialsProvider` and `CredentialsProvider.cached`. The AWS SDK for Kotlin credentials providers, except `ProcessCredentialsProvider`, now cache and refresh their own credentials, with behavior this wrapper does not implement: a refresh ahead of expiration, continued use of the cached credentials for a bounded window when a refresh fails, a rate limit on refresh attempts after a failure, and immediate propagation of a non-recoverable error. Remove the wrapper and use them directly. To cache a provider that doesn't cache on its own, such as `ProcessCredentialsProvider` or a custom provider, use the new `CredentialsProvider.resilientlyCached()` instead
+
+### Miscellaneous
+* **Breaking**: Remove the `macosX64` Kotlin/Native target, which Kotlin 2.5.0 no longer supports. smithy-kotlin no longer publishes `macosX64` artifacts; consumers targeting `macosX64` must remove that target
+* ⚠ **IMPORTANT**: Publish only the [reduced-size JVM JARs](https://github.com/smithy-lang/smithy-kotlin/discussions/1522). The default JAR for each artifact is now the reduced JAR, and the `optimized` classifier is no longer published. Remove the `optimized` classifier from any dependencies that use it.
+* **Breaking**: Upgrade to Kotlin 2.5.0
+* **Breaking**: Remove deprecated APIs that were scheduled for removal in 1.8: `OkHttpEngineConfig.connectionIdlePollingInterval` (use `retryOnConnectionFailure`), the blocking `Filesystem` members (use the suspending equivalents), the `TestPlatformProvider` constructors (use `TestPlatformProvider.of()`), `Filesystem.fromMap(Map<String, ByteArray>)`, `aws.smithy.kotlin.runtime.util.Uuid` (use `kotlin.uuid.Uuid`), `HeaderValue.Uuid` and `HeaderValue.expectUuid()` (use `HeaderValue.Uuid4` and `HeaderValue.expectUuid4()`), and the `dumpRequest` and `dumpResponse` overloads without an `ExecutionContext` parameter
+
 ## [1.7.20] - 12/16/2026
 
 ### Fixes
