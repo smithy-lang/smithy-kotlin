@@ -60,9 +60,22 @@ class HttpProtocolClientGeneratorTest {
         val expected = """
     init {
         managedResources.addIfManaged(config.httpClient)
+        managedResources.addIfManaged(config.telemetryProvider)
     }
 """
         commonTestContents.shouldContainOnlyOnceWithDiff(expected)
+
+        val expectedAuthSchemes = """
+    private val configuredAuthSchemes = with(config.authSchemes.associateBy(AuthScheme::schemeId).toMutableMap()){
+        if (AuthSchemeId.Anonymous !in this) {
+            this[AuthSchemeId.Anonymous] = run {
+                AnonymousAuthScheme
+            }
+        }
+        toMap()
+    }
+"""
+        commonTestContents.shouldContainOnlyOnceWithDiff(expectedAuthSchemes)
 
         commonTestContents.shouldContainOnlyOnceWithDiff("private val telemetryScope = \"${TestModelDefault.NAMESPACE}\"")
         commonTestContents.shouldContainOnlyOnceWithDiff("private val opMetrics = OperationMetrics(telemetryScope, config.telemetryProvider)")

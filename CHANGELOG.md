@@ -1,5 +1,100 @@
 # Changelog
 
+## [1.8.0] - 12/22/2026
+
+### Features
+* (**runtime-core**) ⚠ **IMPORTANT**: Make the new retry behavior the default and remove the `SMITHY_NEW_RETRIES_2026` opt-in. `StandardRetryStrategy` and `AdaptiveRetryStrategy` now default to a 50 ms base delay, a scale factor of 2.0, a retry cost of 14 tokens (including timeouts), a throttling retry cost of 5 tokens, and long-polling backoff. `StandardRetryPolicy` now retries a service exception marked as throttling as a throttling error, whatever its error type. As a result, retryable errors modeled as throttling now back off from a 1 second base delay instead of 10 ms, and the default retry quota runs out after 35 server or client error retries instead of 100.
+* Add `IdentityProvider.invalidate` so that a caching provider can be told the identity it supplied was rejected by the target service, and publish the resolved identity and the provider that supplied it on the operation context
+* Add a resilient caching credentials provider implementing two-window refresh timing, static stability, rate-limited retry after a failed refresh, and immediate propagation of non-recoverable errors, with the applicable behavior selected per resolved credential
+
+### Fixes
+* Honor the full expiration stated by the wrapped provider in `CachedCredentialsProvider` instead of also capping it at `expireCredentialsAfter`. Credentials valid for longer than that value, which defaults to 15 minutes, were being re-resolved early
+
+### Documentation
+* Deprecate `CachedCredentialsProvider` and `CredentialsProvider.cached`. The AWS SDK for Kotlin credentials providers, except `ProcessCredentialsProvider`, now cache and refresh their own credentials, with behavior this wrapper does not implement: a refresh ahead of expiration, continued use of the cached credentials for a bounded window when a refresh fails, a rate limit on refresh attempts after a failure, and immediate propagation of a non-recoverable error. Remove the wrapper and use them directly. To cache a provider that doesn't cache on its own, such as `ProcessCredentialsProvider` or a custom provider, use the new `CredentialsProvider.resilientlyCached()` instead
+
+### Miscellaneous
+* **Breaking**: Remove the `macosX64` Kotlin/Native target, which Kotlin 2.5.0 no longer supports. smithy-kotlin no longer publishes `macosX64` artifacts; consumers targeting `macosX64` must remove that target
+* ⚠ **IMPORTANT**: Publish only the [reduced-size JVM JARs](https://github.com/smithy-lang/smithy-kotlin/discussions/1522). The default JAR for each artifact is now the reduced JAR, and the `optimized` classifier is no longer published. Remove the `optimized` classifier from any dependencies that use it.
+* **Breaking**: Upgrade to Kotlin 2.5.0
+* **Breaking**: Remove deprecated APIs that were scheduled for removal in 1.8: `OkHttpEngineConfig.connectionIdlePollingInterval` (use `retryOnConnectionFailure`), the blocking `Filesystem` members (use the suspending equivalents), the `TestPlatformProvider` constructors (use `TestPlatformProvider.of()`), `Filesystem.fromMap(Map<String, ByteArray>)`, `aws.smithy.kotlin.runtime.util.Uuid` (use `kotlin.uuid.Uuid`), `HeaderValue.Uuid` and `HeaderValue.expectUuid()` (use `HeaderValue.Uuid4` and `HeaderValue.expectUuid4()`), and the `dumpRequest` and `dumpResponse` overloads without an `ExecutionContext` parameter
+
+## [1.7.20] - 12/16/2026
+
+### Fixes
+* Fix `CrtHttpEngine` failing response body reads with a false `SOCKET_TIMEOUT` when the body is read from a coroutine that uses virtual time, such as `runTest`
+* Write primitive values as text in the XML map serializer, which previously wrote an empty tag for them
+
+## [1.7.19] - 12/09/2026
+
+### Fixes
+* The OkHttp, OkHttp4, and CRT engines now fail requests with a `ClientException` when the selected proxy URL uses a scheme other than `http` (for example `https://` from a custom `ProxySelector` or the `HTTPS_PROXY` environment variable), instead of connecting to the proxy without TLS. Configurations that previously used such a URL must switch to an `http://` proxy URL. Requests to HTTPS endpoints through an `http://` proxy are unaffected and remain encrypted
+* Fix response checksum validation for response bodies read again after reaching the end. A matching checksum no longer throws `ChecksumMismatchException` on later reads, and a mismatch now throws the same exception on every later read
+* Enforce `socketReadTimeout` and `socketWriteTimeout` in `CrtHttpEngine`. A request whose response stalls, or whose body can't be sent, for longer than the matching timeout now fails with a retryable `HttpException` (`SOCKET_TIMEOUT`) instead of waiting forever
+
+## [1.7.18] - 11/30/2026
+
+### Features
+* [#2194](https://github.com/aws/aws-sdk-kotlin/issues/2194) Add an opt-in `pingInterval` to the OkHttp engine config that sends HTTP/2 PINGs and closes connections that don't acknowledge them, so a silently dead connection is replaced instead of reused
+
+### Fixes
+* Reject URLs containing a query in the endpoint rules `parseURL` function, as required by the rules engine specification. A query in a client's `endpointUrl` is still passed to the endpoint provider
+* Clients no longer fail when the response event stream of an RPC protocol operation contains no messages
+* Sign request event stream messages with the signer that signs the HTTP request, and send them unsigned for operations whose effective auth has no SigV4. RPC protocols now set `:content-type` on the `initial-request` message.
+* Always send an `initial-request` message for rpcv2Cbor event streams, even when the operation input has no members besides the event stream or the caller supplies no events
+
+### Miscellaneous
+* Upgrade to Smithy [v1.75.0](https://github.com/smithy-lang/smithy/releases/tag/1.75.0)
+
+## [1.7.17] - 11/17/2026
+
+### Fixes
+* (**codegen**) Redact sensitive enum values and union variants that target sensitive shapes in generated `toString()`, and use enum wire values for JMESPath `keys()` on enum-keyed maps
+* [#1743](https://github.com/smithy-lang/smithy-kotlin/issues/1743) Restore dispatching of file IO to `Dispatchers.IO`. `readFileOrNull` and `writeFile` are no longer deprecated, and `readFileOrNull` again returns null on any IO error rather than throwing. Add suspending `Filesystem` APIs and deprecate the blocking ones
+
+## [1.7.16] - 11/10/2026
+
+## [1.7.15] - 11/09/2026
+
+## [1.7.14] - 11/04/2026
+
+### Fixes
+* Fix `IllegalStateException` when sending an MD5 `httpChecksumRequired` checksum for a request body eligible for aws-chunked streaming
+* Preserve trailing zeroes in `BigDecimal` values on Kotlin/Native
+
+### Miscellaneous
+* Upgrade to Kotlin 2.4.21
+
+## [1.7.13] - 10/22/2026
+
+## [1.7.12] - 10/21/2026
+
+### Fixes
+* Correctly generate classes for operation output structures which are reused as structure members in other operations
+* Improve event stream header validation
+
+## [1.7.11] - 09/18/2026
+
+### Features
+* (**codegen**) Generated clients now reference count telemetry providers they create, so a provider the SDK constructs is closed with the last client using it. Providers supplied by the caller are unaffected and remain the caller's to close
+* [#984](https://github.com/aws/aws-sdk-kotlin/issues/984) (**telemetry-metrics-aggregation**) Add `telemetry-metrics-aggregation`, a backend-agnostic metrics aggregation module providing `SdkTelemetryProvider`, delta aggregation for counters/histograms/gauges, a cardinality guard, and a `PeriodicMetricReader` that drives a pluggable `MetricExporter`
+
+## [1.7.10] - 09/11/2026
+
+### Fixes
+* (**http-client-engine-okhttp**) Retry network faults that occur while reading a response body on the OkHttp engine by wrapping body-read IO errors (dropped connection, truncated body, socket read timeout) as a retryable HttpException instead of letting them escape as a raw IOException the retry policy treats as non-retryable
+* (**runtime-core**) Allow the new retry behavior flag on the standard retry token bucket to be set by callers so it can be enabled from configuration sources other than the `SMITHY_NEW_RETRIES_2026` setting
+
+## [1.7.9] - 09/01/2026
+
+### Features
+* (**serde**) Optimize CBOR, JSON, and form-url serialization by caching each field's pre-encoded name (and each query literal's pre-encoded key/value pair) on its descriptor instead of re-encoding on every field write
+* Optimize JSON and CBOR deserialization by resolving struct field names through a cached O(1) field index with an in-order cursor instead of a linear scan over the field list
+* Optimize serde performance by hoisting generated object/field descriptors to file-level scope so they are constructed once instead of on every serialize/deserialize invocation
+
+### Miscellaneous
+* (**serde-cbor**) Reduce allocations in CBOR serialization and deserialization by encoding/decoding values through free functions instead of intermediate wrapper objects, and skipping fields, indefinite-length strings, and decimal fractions without materializing wrapper values
+
 ## [1.7.8] - 08/18/2026
 
 ### Features

@@ -16,7 +16,9 @@ import kotlin.reflect.safeCast
  * A basic retry policy for Smithy clients that defines which error conditions are retryable and how. This policy will
  * evaluate the following exceptions as retryable:
  *
- * * Any [ServiceException] with an `sdkErrorMetadata.errorType` of:
+ * * Any [ServiceException] where `sdkErrorMetadata.isThrottling` is `true`, evaluated as
+ *   [RetryErrorType.Throttling] before its `errorType` is considered
+ * * Any retryable [ServiceException] with an `sdkErrorMetadata.errorType` of:
  *   * [ErrorType.Server] (such as internal service errors)
  *   * [ErrorType.Client] (such as an invalid request, a resource not found, access denied, etc.)
  * * Any [SdkBaseException] where `sdkErrorMetadata.isRetryable` is `true` (such as a client-side timeout,
@@ -62,6 +64,7 @@ public open class StandardRetryPolicy : RetryPolicy<Any?> {
 
     private fun evaluateServiceException(ex: ServiceException): RetryDirective? = with(ex.sdkErrorMetadata) {
         when {
+            isThrottling -> RetryDirective.RetryError(RetryErrorType.Throttling)
             isRetryable && errorType == ErrorType.Server -> RetryDirective.RetryError(RetryErrorType.ServerSide)
             isRetryable && errorType == ErrorType.Client -> RetryDirective.RetryError(RetryErrorType.ClientSide)
             else -> null

@@ -324,7 +324,7 @@ private class XmlMapSerializer(
     private fun serializePrimitive(value: Any) {
         val tagName = descriptor.findTrait<XmlMapName>()?.value ?: XmlMapName.Default.value
         val ns = descriptor.findTrait<XmlCollectionValueNamespace>()
-        xmlWriter.writeTag(tagName, ns) { value.toString() }
+        xmlWriter.writeTag(tagName, ns) { text(value.toString()) }
     }
 }
 
