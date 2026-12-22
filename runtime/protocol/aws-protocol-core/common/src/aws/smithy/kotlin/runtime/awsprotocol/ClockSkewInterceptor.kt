@@ -25,6 +25,7 @@ import aws.smithy.kotlin.runtime.time.ParseException
 import aws.smithy.kotlin.runtime.time.until
 import kotlinx.atomicfu.AtomicRef
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.update
 import kotlin.coroutines.coroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -71,8 +72,13 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
             AttributeKey("aws.smithy.kotlin#AttemptClockSkew")
     }
 
-    // Clock skew shared by all operations on this client.
-    private val _currentSkew: AtomicRef<Duration> = atomic(Duration.ZERO)
+    private data class ClockSkewState(
+        val responseTime: Instant,
+        val skew: Duration,
+    )
+
+    // Clock skew shared by all operations on this client, ordered by response arrival.
+    private val _currentSkew: AtomicRef<ClockSkewState?> = atomic(null)
 
     /**
      * Seed this operation's skew from the client skew before entering the retry loop.
@@ -80,7 +86,7 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
     public override suspend fun modifyBeforeRetryLoop(context: ProtocolRequestInterceptorContext<Any, HttpRequest>): HttpRequest {
         val logger = coroutineContext.logger<ClockSkewInterceptor>()
 
-        val skew = _currentSkew.value
+        val skew = _currentSkew.value?.skew ?: Duration.ZERO
         context.executionContext[HttpOperationContext.ClockSkew] = skew
         if (skew != Duration.ZERO) {
             logger.info { "applying clock skew $skew to operation" }
@@ -154,9 +160,13 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
         val skew = call.responseTime.until(serverTime)
         context.executionContext[AttemptClockSkew] = skew
         context.executionContext[HttpOperationContext.ClockSkew] = skew
-        _currentSkew.value = skew
+        val candidate = ClockSkewState(call.responseTime, skew)
+        _currentSkew.update { current ->
+            // Equal receipt times cannot be ordered, so keep the value that was stored first.
+            if (current == null || candidate.responseTime > current.responseTime) candidate else current
+        }
         logger.debug {
-            "updated client clock skew to $skew using response receipt time ${call.responseTime} and server time $serverTime"
+            "updated operation clock skew to $skew using response receipt time ${call.responseTime} and server time $serverTime"
         }
 
         return response

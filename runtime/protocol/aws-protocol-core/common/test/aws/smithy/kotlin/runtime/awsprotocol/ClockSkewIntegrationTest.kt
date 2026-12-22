@@ -8,6 +8,7 @@ import aws.smithy.kotlin.runtime.SdkBaseException
 import aws.smithy.kotlin.runtime.ServiceErrorMetadata
 import aws.smithy.kotlin.runtime.auth.awssigning.AwsSigningAttributes
 import aws.smithy.kotlin.runtime.client.ProtocolRequestInterceptorContext
+import aws.smithy.kotlin.runtime.client.ProtocolResponseInterceptorContext
 import aws.smithy.kotlin.runtime.client.ResponseInterceptorContext
 import aws.smithy.kotlin.runtime.collections.get
 import aws.smithy.kotlin.runtime.http.*
@@ -93,6 +94,7 @@ class ClockSkewIntegrationTest {
     private class SkewServer(
         private val clientTime: Instant,
         var serverTime: Instant,
+        var responseTime: Instant = clientTime,
     ) {
         var acceptAll: Boolean = false
         var attempts = 0
@@ -124,7 +126,7 @@ class ClockSkewIntegrationTest {
                     override val isOneShot: Boolean get() = false
                 }
                 val resp = HttpResponse(status, Headers { append("Date", dateHeader) }, httpBody)
-                HttpCall(request, resp, clientTime, clientTime)
+                HttpCall(request, resp, clientTime, responseTime)
             }
             return SdkHttpClient(engine)
         }
@@ -213,7 +215,8 @@ class ClockSkewIntegrationTest {
         assertEquals(1, server.attempts)
 
         // Op 3: server clock fixed, stale offset causes an error and is healed without a retry
-        server.serverTime = clientTime
+        server.responseTime = clientTime + 1.minutes
+        server.serverTime = server.responseTime
         server.reset()
         assertFailsWith<ClockSkewTooGreatException> {
             buildOp(interceptor, server).roundTrip(client, Unit)
@@ -253,7 +256,8 @@ class ClockSkewIntegrationTest {
         assertEquals(1, server.attempts)
 
         // Op 3: server clock fixed, stale offset causes skew, fails but heals
-        server.serverTime = clientTime
+        server.responseTime = clientTime + 1.minutes
+        server.serverTime = server.responseTime
         server.reset()
         assertFailsWith<ClockSkewTooGreatException> {
             buildOp(interceptor, server, maxAttempts = 1).roundTrip(client, Unit)
@@ -274,7 +278,8 @@ class ClockSkewIntegrationTest {
 
         buildOp(interceptor, server).roundTrip(client, Unit)
 
-        server.serverTime = clientTime
+        server.responseTime = clientTime + 1.minutes
+        server.serverTime = server.responseTime
         server.acceptAll = true
         server.reset()
         buildOp(interceptor, server).roundTrip(client, Unit)
@@ -303,30 +308,35 @@ class ClockSkewIntegrationTest {
     @Test
     fun testLatestResponseHeadersWinAcrossConcurrentOperations() = runTest {
         val interceptor = ClockSkewInterceptor(testClock)
-        val slowResponseEnteredCompletion = CompletableDeferred<Unit>()
-        val releaseSlowResponse = CompletableDeferred<Unit>()
-        val delayCompletion = object : HttpInterceptor {
-            override suspend fun modifyBeforeAttemptCompletion(
-                context: ResponseInterceptorContext<Any, Any, HttpRequest, HttpResponse?>,
-            ): Result<Any> {
-                slowResponseEnteredCompletion.complete(Unit)
-                releaseSlowResponse.await()
-                return context.response
+        val earlierResponseReachedClockSkew = CompletableDeferred<Unit>()
+        val releaseEarlierResponse = CompletableDeferred<Unit>()
+        val pauseBeforeClockSkew = object : HttpInterceptor {
+            override suspend fun modifyBeforeDeserialization(
+                context: ProtocolResponseInterceptorContext<Any, HttpRequest, HttpResponse>,
+            ): HttpResponse {
+                earlierResponseReachedClockSkew.complete(Unit)
+                releaseEarlierResponse.await()
+                return context.protocolResponse
             }
         }
 
-        val slowServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
-        val slowOperation = async {
-            buildOp(interceptor, slowServer, beforeClockSkewInterceptor = delayCompletion)
-                .roundTrip(slowServer.buildClient(), Unit)
+        val earlierServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
+        val earlierOperation = async {
+            buildOp(interceptor, earlierServer, beforeClockSkewInterceptor = pauseBeforeClockSkew)
+                .roundTrip(earlierServer.buildClient(), Unit)
         }
-        slowResponseEnteredCompletion.await()
+        earlierResponseReachedClockSkew.await()
 
-        val latestServer = SkewServer(clientTime, clientTime + 7.minutes).apply { acceptAll = true }
+        val latestResponseTime = clientTime + 1.minutes
+        val latestServer = SkewServer(
+            clientTime,
+            serverTime = latestResponseTime + 7.minutes,
+            responseTime = latestResponseTime,
+        ).apply { acceptAll = true }
         buildOp(interceptor, latestServer).roundTrip(latestServer.buildClient(), Unit)
 
-        releaseSlowResponse.complete(Unit)
-        slowOperation.await()
+        releaseEarlierResponse.complete(Unit)
+        earlierOperation.await()
 
         val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
         buildOp(interceptor, observer).roundTrip(observer.buildClient(), Unit)
@@ -381,12 +391,21 @@ class ClockSkewIntegrationTest {
         }
         snapshotTaken.await()
 
-        val concurrentServer = SkewServer(clientTime, clientTime + 7.minutes).apply { acceptAll = true }
+        val concurrentResponseTime = clientTime + 1.minutes
+        val concurrentServer = SkewServer(
+            clientTime,
+            serverTime = concurrentResponseTime + 7.minutes,
+            responseTime = concurrentResponseTime,
+        ).apply { acceptAll = true }
         buildOp(interceptor, concurrentServer).roundTrip(concurrentServer.buildClient(), Unit)
 
         releaseOperation.complete(Unit)
         firstOperation.await()
         assertEquals(clientTime + 5.minutes, firstServer.lastSigningTime)
+
+        val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
+        buildOp(interceptor, observer).roundTrip(observer.buildClient(), Unit)
+        assertEquals(clientTime + 7.minutes, observer.lastSigningTime)
     }
 
     @Test
