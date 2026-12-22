@@ -5,6 +5,7 @@
 
 package aws.smithy.kotlin.runtime.http.engine.crt
 
+import aws.sdk.kotlin.crt.http.HttpClientConnection
 import aws.sdk.kotlin.crt.http.HttpVersion
 import aws.smithy.kotlin.runtime.http.HttpCall
 import aws.smithy.kotlin.runtime.http.config.EngineFactory
@@ -15,11 +16,12 @@ import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.io.internal.SdkDispatchers
 import aws.smithy.kotlin.runtime.operation.ExecutionContext
 import aws.smithy.kotlin.runtime.telemetry.logging.logger
-import aws.smithy.kotlin.runtime.time.Instant
+import aws.smithy.kotlin.runtime.time.Clock
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 
 internal const val DEFAULT_WINDOW_SIZE_BYTES: Int = 16 * 1024
 internal const val CHUNK_BUFFER_SIZE: Long = 64 * 1024
@@ -57,12 +59,23 @@ public class CrtHttpEngine(public override val config: CrtHttpEngineConfig) : Ht
         val conn = connectionManager.acquire(request)
         logger.trace { "Acquired connection ${conn.id} (${conn.version})" }
 
+        executeCrtRequest(request, conn, callContext)
+    }
+
+    internal suspend fun executeCrtRequest(
+        request: HttpRequest,
+        conn: HttpClientConnection,
+        callContext: CoroutineContext,
+        clock: Clock = Clock.System,
+    ): HttpCall {
+        val logger = callContext.logger<CrtHttpEngine>()
         val respHandler = SdkStreamResponseHandler(
             conn,
             callContext,
             config.initialWindowSizeBytes,
             config.socketReadTimeout,
             config.socketWriteTimeout,
+            clock = clock,
         )
         callContext.job.invokeOnCompletion {
             logger.trace { "completing handler; cause=$it" }
@@ -88,7 +101,7 @@ public class CrtHttpEngine(public override val config: CrtHttpEngineConfig) : Ht
                 }
             }
             val stream = conn.makeRequest(engineRequest, respHandler)
-            val requestTime = Instant.now()
+            val requestTime = clock.now()
             stream.activate()
             stream to requestTime
         }
@@ -104,7 +117,7 @@ public class CrtHttpEngine(public override val config: CrtHttpEngineConfig) : Ht
         }
 
         val resp = respHandler.waitForResponse(sendProgress)
-        val respTime = respHandler.responseTime ?: Instant.now()
+        val respTime = respHandler.responseTime ?: clock.now()
 
         return HttpCall(request, resp, reqTime, respTime, callContext)
     }
