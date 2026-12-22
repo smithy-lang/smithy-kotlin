@@ -13,6 +13,7 @@ import aws.smithy.kotlin.runtime.client.ProtocolResponseInterceptorContext
 import aws.smithy.kotlin.runtime.client.ResponseInterceptorContext
 import aws.smithy.kotlin.runtime.collections.AttributeKey
 import aws.smithy.kotlin.runtime.collections.get
+import aws.smithy.kotlin.runtime.collections.takeOrNull
 import aws.smithy.kotlin.runtime.http.interceptors.HttpInterceptor
 import aws.smithy.kotlin.runtime.http.operation.HttpOperationContext
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
@@ -68,9 +69,14 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
             "RequestInTheFuture",
         )
 
-        private val AttemptClockSkew: AttributeKey<Duration> =
+        private val AttemptClockSkew: AttributeKey<AttemptSkewCandidate> =
             AttributeKey("aws.smithy.kotlin#AttemptClockSkew")
     }
+
+    private data class AttemptSkewCandidate(
+        val response: HttpResponse,
+        val skew: Duration,
+    )
 
     private data class ClockSkewState(
         val responseTime: Instant,
@@ -93,13 +99,6 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
         }
 
         return context.protocolRequest
-    }
-
-    /**
-     * Clear the response-derived candidate before each attempt.
-     */
-    public override fun readBeforeAttempt(context: ProtocolRequestInterceptorContext<Any, HttpRequest>) {
-        context.executionContext.remove(AttemptClockSkew)
     }
 
     /**
@@ -158,7 +157,7 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
         }
 
         val skew = call.responseTime.until(serverTime)
-        context.executionContext[AttemptClockSkew] = skew
+        context.executionContext[AttemptClockSkew] = AttemptSkewCandidate(call.response, skew)
         context.executionContext[HttpOperationContext.ClockSkew] = skew
         val candidate = ClockSkewState(call.responseTime, skew)
         _currentSkew.update { current ->
@@ -177,11 +176,13 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
      */
     public override suspend fun modifyBeforeAttemptCompletion(context: ResponseInterceptorContext<Any, Any, HttpRequest, HttpResponse?>): Result<Any> {
         val logger = coroutineContext.logger<ClockSkewInterceptor>()
-        val skew = context.executionContext.getOrNull(AttemptClockSkew) ?: return context.response
+        val candidate = context.executionContext.takeOrNull(AttemptClockSkew)
+            ?.takeIf { it.response === context.protocolResponse }
+            ?: return context.response
         val ex = (context.response.exceptionOrNull() as? SdkBaseException) ?: return context.response
         val errorCode = ex.sdkErrorMetadata.attributes.getOrNull(ServiceErrorMetadata.ErrorCode)
-        if (errorCode != null && skew.isRetryableClockSkew(errorCode)) {
-            logger.warn { "client clock is skewed $skew from the server; marking $errorCode retryable" }
+        if (errorCode != null && candidate.skew.isRetryableClockSkew(errorCode)) {
+            logger.warn { "client clock is skewed ${candidate.skew} from the server; marking $errorCode retryable" }
             ex.sdkErrorMetadata.attributes[ErrorMetadata.Retryable] = true
         }
 

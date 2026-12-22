@@ -18,6 +18,7 @@ import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.http.request.HttpRequestBuilder
 import aws.smithy.kotlin.runtime.http.request.toBuilder
 import aws.smithy.kotlin.runtime.http.response.HttpResponse
+import aws.smithy.kotlin.runtime.http.response.copy
 import aws.smithy.kotlin.runtime.httptest.TestEngine
 import aws.smithy.kotlin.runtime.io.SdkSource
 import aws.smithy.kotlin.runtime.io.source
@@ -447,7 +448,7 @@ class ClockSkewIntegrationTest {
     }
 
     @Test
-    fun testAttemptCandidateIsClearedBeforeRetry() = runTest {
+    fun testAttemptCandidateDoesNotLeakIntoRetry() = runTest {
         val interceptor = ClockSkewInterceptor(testClock)
         val signingObserver = SkewServer(clientTime, clientTime)
         var attempts = 0
@@ -474,6 +475,22 @@ class ClockSkewIntegrationTest {
         }
         assertEquals(2, attempts)
         assertEquals(5.minutes, operation.context[HttpOperationContext.ClockSkew])
+    }
+
+    @Test
+    fun testCandidateFromModifiedResponseIsUsedForRetry() = runTest {
+        val interceptor = ClockSkewInterceptor(testClock)
+        val copyResponse = object : HttpInterceptor {
+            override suspend fun modifyBeforeDeserialization(
+                context: ProtocolResponseInterceptorContext<Any, HttpRequest, HttpResponse>,
+            ): HttpResponse = context.protocolResponse.copy()
+        }
+        val server = SkewServer(clientTime, clientTime - 5.minutes)
+
+        buildOp(interceptor, server, beforeClockSkewInterceptor = copyResponse)
+            .roundTrip(server.buildClient(), Unit)
+
+        assertEquals(2, server.attempts)
     }
 
     @Test
