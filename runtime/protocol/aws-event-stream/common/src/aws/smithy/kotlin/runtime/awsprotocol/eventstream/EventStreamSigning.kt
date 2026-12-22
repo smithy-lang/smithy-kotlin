@@ -45,6 +45,7 @@ public fun Flow<Message>.sign(
 
     // signature date is updated per event message
     val configBuilder = context.newEventStreamSigningConfig()
+    val signingClock = context.getOrNull(AwsSigningAttributes.SigningClock) ?: Clock.System
 
     messages.collect { message ->
         val buffer = SdkBuffer()
@@ -54,13 +55,13 @@ public fun Flow<Message>.sign(
         configBuilder.credentials = credentialsProvider.resolve()
 
         // the entire message is wrapped as the payload of the signed message
-        val result = signer.signPayload(configBuilder, prevSignature, buffer.readByteArray())
+        val result = signer.signPayload(configBuilder, prevSignature, buffer.readByteArray(), signingClock)
         prevSignature = result.signature
         emit(result.output)
     }
 
     // end frame - empty body in event stream encoding
-    val endFrame = signer.signPayload(configBuilder, prevSignature, ByteArray(0))
+    val endFrame = signer.signPayload(configBuilder, prevSignature, ByteArray(0), signingClock)
     emit(endFrame.output)
 }
 
