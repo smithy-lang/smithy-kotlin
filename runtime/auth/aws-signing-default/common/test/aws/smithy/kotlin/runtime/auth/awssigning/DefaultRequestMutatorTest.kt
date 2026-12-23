@@ -17,7 +17,7 @@ import kotlin.test.assertEquals
 class DefaultRequestMutatorTest {
     @Test
     fun testSigV4AppendAuthHeader() {
-        val canonical = CanonicalRequest(baseRequest.toBuilder(), "", "action;host;x-amz-date", "")
+        val canonical = CanonicalRequest(baseRequest.toBuilder(), "", "action;host;x-amz-date", "", emptyList())
         val signature = "0123456789abcdef"
 
         val config = AwsSigningConfig {
@@ -49,7 +49,7 @@ class DefaultRequestMutatorTest {
 
     @Test
     fun testSigV4aAppendAuthHeader() {
-        val canonical = CanonicalRequest(baseRequest.toBuilder(), "", "action;host;x-amz-date", "")
+        val canonical = CanonicalRequest(baseRequest.toBuilder(), "", "action;host;x-amz-date", "", emptyList())
         val signature = "0123456789abcdef"
 
         val config = AwsSigningConfig {

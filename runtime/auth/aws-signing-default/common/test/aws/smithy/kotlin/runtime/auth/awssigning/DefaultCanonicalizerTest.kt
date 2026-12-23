@@ -19,6 +19,8 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
 
 class DefaultCanonicalizerTest {
     // Test adapted from https://docs.aws.amazon.com/general/latest/gr/sigv4-create-canonical-request.html
@@ -183,5 +185,51 @@ class DefaultCanonicalizerTest {
         val actual = canonicalizer.canonicalRequest(request, config)
 
         assertContains(actual.requestString, "host:bar.amazonaws.com:8080")
+    }
+
+    @Test
+    fun testRedactedRequestStringRedactsHeader() = runTest {
+        val request = HttpRequest {
+            method = HttpMethod.GET
+            url {
+                host = Host.Domain("bar.amazonaws.com")
+                parameters.decodedParameters { add("foo", "bar") }
+            }
+            body = HttpBody.Empty
+        }
+        val config = AwsSigningConfig {
+            region = "foo"
+            service = "bar"
+            signingDate = Instant.fromIso8601("20150830T123600Z")
+            credentials = Credentials("foo", "bar", "SECRETTOKEN")
+        }
+        val actual = Canonicalizer.Default.canonicalRequest(request, config)
+        val redacted = actual.redactedRequestString(setOf("x-amz-SECURITY-token"))
+
+        assertEquals(
+            actual.requestString.replace("x-amz-security-token:SECRETTOKEN", "x-amz-security-token:*** Sensitive Data Redacted ***"),
+            redacted,
+        )
+        assertFalse(redacted.contains("SECRETTOKEN"))
+        assertContains(actual.requestString, "x-amz-security-token:SECRETTOKEN")
+    }
+
+    @Test
+    fun testRedactedRequestStringUnchangedWithoutMatch() = runTest {
+        val request = HttpRequest {
+            method = HttpMethod.GET
+            url { host = Host.Domain("bar.amazonaws.com") }
+            body = HttpBody.Empty
+        }
+        val config = AwsSigningConfig {
+            region = "foo"
+            service = "bar"
+            signingDate = Instant.fromIso8601("20150830T123600Z")
+            credentials = Credentials("foo", "bar", "SECRETTOKEN")
+        }
+        val actual = Canonicalizer.Default.canonicalRequest(request, config)
+
+        assertSame(actual.requestString, actual.redactedRequestString(emptySet()))
+        assertSame(actual.requestString, actual.redactedRequestString(setOf("Authorization")))
     }
 }

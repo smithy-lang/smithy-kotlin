@@ -43,7 +43,7 @@ internal class DefaultAwsSignerImpl(
 
         val canonical = canonicalizer.canonicalRequest(request, config)
         if (config.logRequest) {
-            logger.trace { "Canonical request:\n${canonical.requestString}" }
+            logger.trace { "Canonical request:\n${canonical.redactedRequestString(config.logRedactedHeaders)}" }
         }
 
         val signatureCalculator = config.algorithm.signatureCalculator
