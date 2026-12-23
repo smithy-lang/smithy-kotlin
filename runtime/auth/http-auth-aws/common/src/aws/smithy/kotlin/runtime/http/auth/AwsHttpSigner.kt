@@ -161,6 +161,7 @@ public class AwsHttpSigner(private val config: Config) : HttpSigner {
 
             signedBodyHeader = contextSignedBodyHeader ?: config.signedBodyHeader
             logRequest = attributes.getOrNull(SdkClientOption.LogMode)?.isEnabled(LogMode.LogRequest) == true
+            logRedactedHeaders = attributes.getOrNull(SdkClientOption.LogRedactedHeaders) ?: emptySet()
 
             // SDKs are supposed to default to signed payload _always_ when possible, unless:
             //   - the `unsignedPayload` trait is present

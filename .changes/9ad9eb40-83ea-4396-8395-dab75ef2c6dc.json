@@ -1,0 +1,5 @@
+{
+    "id": "9ad9eb40-83ea-4396-8395-dab75ef2c6dc",
+    "type": "bugfix",
+    "description": "Improved `logRedactedHeaders` redaction in SigV4 signer logging"
+}

@@ -42,6 +42,10 @@ public final class aws/smithy/kotlin/runtime/http/DeferredHeadersKt {
 	public static final fun toHeaders (Laws/smithy/kotlin/runtime/http/DeferredHeaders;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class aws/smithy/kotlin/runtime/http/HeaderRedactionKt {
+	public static final field SENSITIVE_DATA_REDACTED Ljava/lang/String;
+}
+
 public abstract interface class aws/smithy/kotlin/runtime/http/Headers : aws/smithy/kotlin/runtime/collections/ValuesMap {
 	public static final field Companion Laws/smithy/kotlin/runtime/http/Headers$Companion;
 }

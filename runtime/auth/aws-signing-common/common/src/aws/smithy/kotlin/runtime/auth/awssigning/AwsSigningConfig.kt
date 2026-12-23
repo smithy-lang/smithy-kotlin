@@ -186,6 +186,13 @@ public class AwsSigningConfig(builder: Builder) {
      */
     public val logRequest: Boolean = builder.logRequest
 
+    /**
+     * The names of headers whose values should be redacted from intermediate signer logging (e.g., the canonical
+     * request emitted when [logRequest] is true). Names are matched case-insensitively. This only affects logging and
+     * has no effect on the computed signature. The default is an empty set, meaning no values are redacted.
+     */
+    public val logRedactedHeaders: Set<String> = builder.logRedactedHeaders.toSet()
+
     public fun toBuilder(): Builder = Builder().also {
         it.region = region
         it.service = service
@@ -201,6 +208,7 @@ public class AwsSigningConfig(builder: Builder) {
         it.credentials = credentials
         it.expiresAfter = expiresAfter
         it.logRequest = logRequest
+        it.logRedactedHeaders = logRedactedHeaders
     }
 
     public class Builder {
@@ -218,6 +226,7 @@ public class AwsSigningConfig(builder: Builder) {
         public var credentials: Credentials? = null
         public var expiresAfter: Duration? = null
         public var logRequest: Boolean = false
+        public var logRedactedHeaders: Set<String> = emptySet()
 
         public fun build(): AwsSigningConfig = AwsSigningConfig(this)
     }

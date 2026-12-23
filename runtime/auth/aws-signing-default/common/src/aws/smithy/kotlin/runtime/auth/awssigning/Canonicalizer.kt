@@ -8,6 +8,7 @@ import aws.smithy.kotlin.runtime.hashing.HashSupplier
 import aws.smithy.kotlin.runtime.hashing.Sha256
 import aws.smithy.kotlin.runtime.hashing.hash
 import aws.smithy.kotlin.runtime.http.HttpBody
+import aws.smithy.kotlin.runtime.http.SENSITIVE_DATA_REDACTED
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.http.request.HttpRequestBuilder
 import aws.smithy.kotlin.runtime.http.request.toBuilder
@@ -27,13 +28,40 @@ import kotlinx.coroutines.withContext
  * @param requestString The canonical request string which is used in signature calculation
  * @param signedHeaders A semicolon-delimited list of signed headers, all lowercase
  * @param hash The hash for the body (either calculated from the body or pre-configured)
+ * @param headers The canonical (lowercase name, values) header pairs in [requestString], in order
  */
 internal data class CanonicalRequest(
     val request: HttpRequestBuilder,
     val requestString: String,
     val signedHeaders: String,
     val hash: String,
-)
+    val headers: List<Pair<String, List<String>>>,
+) {
+    /**
+     * Returns [requestString] with the values of the headers named in [redactedHeaders] (matched case-insensitively)
+     * replaced by a redaction marker. The result is only for logging, never for signature calculation.
+     */
+    fun redactedRequestString(redactedHeaders: Set<String>): String {
+        if (redactedHeaders.isEmpty()) return requestString
+        val redacted = redactedHeaders.mapTo(HashSet()) { it.lowercase() }
+        if (headers.none { it.first in redacted }) return requestString
+
+        // The method, canonical path, and canonical query string lines precede the headers. None of them can contain
+        // a line break because the path and query are percent-encoded.
+        var headersStart = 0
+        repeat(3) { headersStart = requestString.indexOf('\n', headersStart) + 1 }
+
+        return buildString {
+            append(requestString, 0, headersStart)
+            headers.forEach { header ->
+                appendLine(if (header.first in redacted) "${header.first}:$SENSITIVE_DATA_REDACTED" else header.canonicalLine())
+            }
+            appendLine() // Add an extra blank line after all the headers
+            appendLine(signedHeaders)
+            append(hash)
+        }
+    }
+}
 
 /**
  * An object that can canonicalize a request.
@@ -138,6 +166,7 @@ internal class DefaultCanonicalizer(private val sha256Supplier: HashSupplier = :
             .filter { includeHeader(it.key, config) }
             .map { it.key.lowercase() to it.value }
             .sortedBy { it.first }
+            .toList()
         val signedHeaders = headers.joinToString(separator = ";") { it.first }
 
         param("X-Amz-SignedHeaders", signedHeaders, signViaQueryParams)
@@ -154,7 +183,7 @@ internal class DefaultCanonicalizer(private val sha256Supplier: HashSupplier = :
 
         param("X-Amz-Security-Token", sessionToken, config.omitSessionToken) // Add post-sig if omitSessionToken=true
 
-        return CanonicalRequest(builder, requestString, signedHeaders, hash)
+        return CanonicalRequest(builder, requestString, signedHeaders, hash, headers)
     }
 
     /**
