@@ -191,7 +191,7 @@ public class AwsSigningConfig(builder: Builder) {
      * request emitted when [logRequest] is true). Names are matched case-insensitively. This only affects logging and
      * has no effect on the computed signature. The default is an empty set, meaning no values are redacted.
      */
-    public val logRedactedHeaders: Set<String> = builder.logRedactedHeaders
+    public val logRedactedHeaders: Set<String> = builder.logRedactedHeaders.toSet()
 
     public fun toBuilder(): Builder = Builder().also {
         it.region = region

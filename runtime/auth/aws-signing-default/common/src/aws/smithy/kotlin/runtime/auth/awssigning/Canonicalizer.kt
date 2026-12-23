@@ -8,6 +8,7 @@ import aws.smithy.kotlin.runtime.hashing.HashSupplier
 import aws.smithy.kotlin.runtime.hashing.Sha256
 import aws.smithy.kotlin.runtime.hashing.hash
 import aws.smithy.kotlin.runtime.http.HttpBody
+import aws.smithy.kotlin.runtime.http.SENSITIVE_DATA_REDACTED
 import aws.smithy.kotlin.runtime.http.request.HttpRequest
 import aws.smithy.kotlin.runtime.http.request.HttpRequestBuilder
 import aws.smithy.kotlin.runtime.http.request.toBuilder
@@ -61,8 +62,6 @@ internal data class CanonicalRequest(
         }
     }
 }
-
-internal const val SENSITIVE_DATA_REDACTED = "*** Sensitive Data Redacted ***"
 
 /**
  * An object that can canonicalize a request.

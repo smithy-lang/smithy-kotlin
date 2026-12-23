@@ -1,5 +1,5 @@
 {
     "id": "9ad9eb40-83ea-4396-8395-dab75ef2c6dc",
     "type": "bugfix",
-    "description": "Redact `logRedactedHeaders` header values (such as `X-Amz-Security-Token`) from the SigV4 signer's canonical request trace log"
+    "description": "Improved `logRedactedHeaders` redaction in SigV4 signer logging"
 }

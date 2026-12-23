@@ -4,6 +4,7 @@
  */
 package aws.smithy.kotlin.runtime.http
 
+import aws.smithy.kotlin.runtime.InternalApi
 import aws.smithy.kotlin.runtime.collections.AttributeKey
 
 /**
@@ -33,6 +34,7 @@ public object PotentiallySensitiveHeaders {
 /**
  * The string used to replace sensitive header values in debug logging output.
  */
-internal const val SENSITIVE_DATA_REDACTED = "*** Sensitive Data Redacted ***"
+@InternalApi
+public const val SENSITIVE_DATA_REDACTED: String = "*** Sensitive Data Redacted ***"
 
 internal val LOG_REDACTED_HEADERS_KEY = AttributeKey<Set<String>>("aws.smithy.kotlin#LogRedactedHeaders")
