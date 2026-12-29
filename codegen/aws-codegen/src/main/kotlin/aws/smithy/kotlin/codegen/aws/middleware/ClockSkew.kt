@@ -66,7 +66,12 @@ class ClockSkew : KotlinIntegration {
 
     private val clockSkewSectionWriter = AppendingSectionWriter { writer ->
         val interceptorSymbol = RuntimeTypes.AwsProtocolCore.ClockSkewInterceptor
-        writer.withBlock("if (builder.config.#L != true) {", "}", DisableClockSkewCorrectionProp.propertyName) {
+        writer.withBlock(
+            "if (builder.config.#L != true && builder.config.interceptors.none { it is #T }) {",
+            "}",
+            DisableClockSkewCorrectionProp.propertyName,
+            interceptorSymbol,
+        ) {
             write("val interceptor = #T()", interceptorSymbol)
             write("builder.config.#L = interceptor", SdkManagedClockSkewInterceptorProp.propertyName)
             write("builder.config.interceptors.add(0, interceptor)")
@@ -79,7 +84,12 @@ class ClockSkew : KotlinIntegration {
             write("configBuilder.interceptors.removeAll { it === interceptor }")
         }
         writer.write("configBuilder.#L = null", SdkManagedClockSkewInterceptorProp.propertyName)
-        writer.withBlock("if (configBuilder.#L != true) {", "}", DisableClockSkewCorrectionProp.propertyName) {
+        writer.withBlock(
+            "if (configBuilder.#L != true && configBuilder.interceptors.none { it is #T }) {",
+            "}",
+            DisableClockSkewCorrectionProp.propertyName,
+            interceptorSymbol,
+        ) {
             write("val interceptor = #T()", interceptorSymbol)
             write("configBuilder.#L = interceptor", SdkManagedClockSkewInterceptorProp.propertyName)
             write("configBuilder.interceptors.add(0, interceptor)")
