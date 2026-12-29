@@ -76,6 +76,7 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
     private data class AttemptSkewCandidate(
         val response: HttpResponse,
         val skew: Duration,
+        val attemptSkew: Duration,
     )
 
     private data class ClockSkewState(
@@ -95,7 +96,7 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
         val skew = _currentSkew.value?.skew ?: Duration.ZERO
         context.executionContext[HttpOperationContext.ClockSkew] = skew
         if (skew != Duration.ZERO) {
-            logger.info { "applying clock skew $skew to operation" }
+            logger.debug { "applying clock skew $skew to operation" }
         }
 
         return context.protocolRequest
@@ -156,8 +157,9 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
             return response
         }
 
+        val attemptSkew = context.executionContext.getOrNull(HttpOperationContext.ClockSkew) ?: Duration.ZERO
         val skew = call.responseTime.until(serverTime)
-        context.executionContext[AttemptClockSkew] = AttemptSkewCandidate(call.response, skew)
+        context.executionContext[AttemptClockSkew] = AttemptSkewCandidate(call.response, skew, attemptSkew)
         context.executionContext[HttpOperationContext.ClockSkew] = skew
         val candidate = ClockSkewState(call.responseTime, skew)
         _currentSkew.update { current ->
@@ -181,8 +183,9 @@ public class ClockSkewInterceptor(private val clock: Clock) : HttpInterceptor {
             ?: return context.response
         val ex = (context.response.exceptionOrNull() as? SdkBaseException) ?: return context.response
         val errorCode = ex.sdkErrorMetadata.attributes.getOrNull(ServiceErrorMetadata.ErrorCode)
-        if (errorCode != null && candidate.skew.isRetryableClockSkew(errorCode)) {
-            logger.warn { "client clock is skewed ${candidate.skew} from the server; marking $errorCode retryable" }
+        val signingError = candidate.skew - candidate.attemptSkew
+        if (errorCode != null && signingError.isRetryableClockSkew(errorCode)) {
+            logger.warn { "client signing time is skewed $signingError from the server; marking $errorCode retryable" }
             ex.sdkErrorMetadata.attributes[ErrorMetadata.Retryable] = true
         }
 

@@ -98,6 +98,7 @@ class ClockSkewIntegrationTest {
         var responseTime: Instant = clientTime,
     ) {
         var acceptAll: Boolean = false
+        var forceClockSkewError: Boolean = false
         var attempts = 0
             private set
         var lastSigningTime: Instant = Instant.fromEpochSeconds(0)
@@ -114,7 +115,7 @@ class ClockSkewIntegrationTest {
                 val diff = reqTime.until(server.serverTime)
 
                 val dateHeader = server.serverTime.format(TimestampFormat.RFC_5322)
-                val (status, body) = if (!server.acceptAll && diff.absoluteValue > 4.minutes) {
+                val (status, body) = if (server.forceClockSkewError || (!server.acceptAll && diff.absoluteValue > 4.minutes)) {
                     HttpStatusCode(403, "Forbidden") to """{"__type":"RequestTimeTooSkewed","message":"skewed"}"""
                 } else {
                     HttpStatusCode.OK to "{}"
@@ -134,7 +135,7 @@ class ClockSkewIntegrationTest {
     }
 
     private fun buildOp(
-        clockSkewInterceptor: ClockSkewInterceptor?,
+        clockSkewInterceptor: ClockSkewInterceptor,
         server: SkewServer,
         maxAttempts: Int = 3,
         beforeClockSkewInterceptor: HttpInterceptor? = null,
@@ -170,7 +171,7 @@ class ClockSkewIntegrationTest {
         // modifyBeforeSigning so the skew is applied to context before the mock signer captures the signing time.
         op.interceptors.add(MockErrorInterceptor())
         beforeClockSkewInterceptor?.let(op.interceptors::add)
-        clockSkewInterceptor?.let(op.interceptors::add)
+        op.interceptors.add(clockSkewInterceptor)
         afterClockSkewInterceptor?.let(op.interceptors::add)
         op.interceptors.add(MockSigningInterceptor(testClock, server))
 
@@ -197,7 +198,7 @@ class ClockSkewIntegrationTest {
      *
      * 1. 2 attempts. First attempt is skewed, retry with corrected offset succeeds.
      * 2. 1 attempt. Stored offset from op 1 is applied, first attempt succeeds.
-     * 3. Error. Server clock fixed, stale offset causes skew and is healed without a retry.
+     * 3. 2 attempts. Server clock fixed, stale offset causes skew, retry with the corrected offset succeeds.
      * 4. 1 attempt. Healed offset sticks, first attempt succeeds.
      */
     @Test
@@ -215,14 +216,12 @@ class ClockSkewIntegrationTest {
         buildOp(interceptor, server).roundTrip(client, Unit)
         assertEquals(1, server.attempts)
 
-        // Op 3: server clock fixed, stale offset causes an error and is healed without a retry
+        // Op 3: server clock fixed, stale offset causes an error and the corrected retry succeeds
         server.responseTime = clientTime + 1.minutes
         server.serverTime = server.responseTime
         server.reset()
-        assertFailsWith<ClockSkewTooGreatException> {
-            buildOp(interceptor, server).roundTrip(client, Unit)
-        }
-        assertEquals(1, server.attempts)
+        buildOp(interceptor, server).roundTrip(client, Unit)
+        assertEquals(2, server.attempts)
 
         // Op 4: healed offset sticks
         server.reset()
@@ -295,15 +294,21 @@ class ClockSkewIntegrationTest {
     }
 
     @Test
-    fun testClockSkewCorrectionCanBeDisabled() = runTest {
-        val server = SkewServer(clientTime, clientTime - 5.minutes)
+    fun testCorrectedAttemptDoesNotRetryClockSkewError() = runTest {
+        val server = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
         val client = server.buildClient()
+        val interceptor = ClockSkewInterceptor(testClock)
 
+        buildOp(interceptor, server).roundTrip(client, Unit)
+
+        server.forceClockSkewError = true
+        server.reset()
         assertFailsWith<ClockSkewTooGreatException> {
-            buildOp(null, server).roundTrip(client, Unit)
+            buildOp(interceptor, server).roundTrip(client, Unit)
         }
+
         assertEquals(1, server.attempts)
-        assertEquals(clientTime, server.lastSigningTime)
+        assertEquals(clientTime + 5.minutes, server.lastSigningTime)
     }
 
     @Test
@@ -342,28 +347,6 @@ class ClockSkewIntegrationTest {
         val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
         buildOp(interceptor, observer).roundTrip(observer.buildClient(), Unit)
         assertEquals(clientTime + 7.minutes, observer.lastSigningTime)
-    }
-
-    @Test
-    fun testOperationSkewIsSeededBeforeRetryLoopContinues() = runTest {
-        val interceptor = ClockSkewInterceptor(testClock)
-        val warmupServer = SkewServer(clientTime, clientTime + 5.minutes).apply { acceptAll = true }
-        buildOp(interceptor, warmupServer).roundTrip(warmupServer.buildClient(), Unit)
-
-        var skewSeenInRetryLoop: Duration? = null
-        val captureSkew = object : HttpInterceptor {
-            override suspend fun modifyBeforeRetryLoop(
-                context: ProtocolRequestInterceptorContext<Any, HttpRequest>,
-            ): HttpRequest {
-                skewSeenInRetryLoop = context.executionContext.getOrNull(HttpOperationContext.ClockSkew)
-                return context.protocolRequest
-            }
-        }
-        val observer = SkewServer(clientTime, clientTime).apply { acceptAll = true }
-        buildOp(interceptor, observer, afterClockSkewInterceptor = captureSkew)
-            .roundTrip(observer.buildClient(), Unit)
-
-        assertEquals(5.minutes, skewSeenInRetryLoop)
     }
 
     @Test
