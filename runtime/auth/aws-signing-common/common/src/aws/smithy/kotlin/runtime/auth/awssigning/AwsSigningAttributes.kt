@@ -4,8 +4,10 @@
  */
 package aws.smithy.kotlin.runtime.auth.awssigning
 
+import aws.smithy.kotlin.runtime.InternalApi
 import aws.smithy.kotlin.runtime.auth.awscredentials.CredentialsProvider
 import aws.smithy.kotlin.runtime.collections.AttributeKey
+import aws.smithy.kotlin.runtime.time.Clock
 import aws.smithy.kotlin.runtime.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 
@@ -45,6 +47,12 @@ public object AwsSigningAttributes {
      * **Note**: This is an advanced configuration option that does not normally need to be set manually.
      */
     public val SigningDate: AttributeKey<Instant> = AttributeKey("aws.smithy.kotlin.signing#SigningDate")
+
+    /**
+     * The SDK-provided clock used by timestamp-dependent signing paths.
+     */
+    @InternalApi
+    public val SigningClock: AttributeKey<Clock> = AttributeKey("aws.smithy.kotlin.signing#SigningClock")
 
     /**
      * The [CredentialsProvider] to complete the signing process with. Defaults to the provider configured

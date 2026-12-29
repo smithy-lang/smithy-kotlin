@@ -150,6 +150,7 @@ public class AwsHttpSigner(private val config: Config) : HttpSigner {
 
             // apply clock skew if applicable
             signingDate = attributes.getOrNull(AwsSigningAttributes.SigningDate)
+                ?: attributes.getOrNull(AwsSigningAttributes.SigningClock)?.now()
                 ?: (Instant.now() + (attributes.getOrNull(HttpOperationContext.ClockSkew) ?: Duration.ZERO))
 
             signatureType = config.signatureType

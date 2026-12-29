@@ -72,6 +72,7 @@ public final class aws/smithy/kotlin/runtime/auth/awssigning/AwsSigningAttribute
 	public final fun getRequestSignature ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getSignedBodyHeader ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getSigner ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
+	public final fun getSigningClock ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getSigningDate ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getSigningRegion ()Laws/smithy/kotlin/runtime/collections/AttributeKey;
 	public final fun getSigningRegionSet ()Laws/smithy/kotlin/runtime/collections/AttributeKey;

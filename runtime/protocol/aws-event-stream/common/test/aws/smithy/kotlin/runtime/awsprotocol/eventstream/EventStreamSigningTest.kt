@@ -13,6 +13,7 @@ import aws.smithy.kotlin.runtime.hashing.sha256
 import aws.smithy.kotlin.runtime.io.SdkBuffer
 import aws.smithy.kotlin.runtime.operation.ExecutionContext
 import aws.smithy.kotlin.runtime.text.encoding.encodeToHex
+import aws.smithy.kotlin.runtime.time.Clock
 import aws.smithy.kotlin.runtime.time.Instant
 import aws.smithy.kotlin.runtime.time.ManualClock
 import kotlinx.coroutines.CompletableDeferred
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.minutes
 
 class DefaultEventStreamSigningTest : EventStreamSigningTestBase(DefaultAwsSigner)
 
@@ -88,5 +90,56 @@ abstract class EventStreamSigningTestBase(private val signer: AwsSigner) {
         val signedEvents = flowOf(messageToSign).sign(context).toList()
         // 1 message + empty signed frame
         assertEquals(2, signedEvents.size)
+    }
+
+    @Test
+    fun testOperationSigningClockIsReadForEachMessageAndEndFrame() = runTest {
+        val epoch = Instant.fromEpochSeconds(123_456_789L)
+        var clockReads = 0
+        val context = signingContext().apply {
+            this[AwsSigningAttributes.SigningClock] = object : Clock {
+                override fun now(): Instant = epoch + (clockReads++).minutes
+            }
+        }
+
+        val signedEvents = flowOf(
+            buildMessage { payload = "first payload".encodeToByteArray() },
+            buildMessage { payload = "second payload".encodeToByteArray() },
+        )
+            .sign(context)
+            .toList()
+
+        assertEquals(3, signedEvents.size)
+        assertEquals(epoch, signedEvents[0].headers.first().value.expectTimestamp())
+        assertEquals(epoch + 1.minutes, signedEvents[1].headers.first().value.expectTimestamp())
+        assertEquals(epoch + 2.minutes, signedEvents[2].headers.first().value.expectTimestamp())
+        assertEquals(3, clockReads)
+    }
+
+    @Test
+    fun testExplicitSigningDateDoesNotFreezeEventStreamTimestamps() = runTest {
+        val clockTime = Instant.fromEpochSeconds(123_456_789L)
+        val context = signingContext().apply {
+            this[AwsSigningAttributes.SigningClock] = ManualClock(clockTime)
+            this[AwsSigningAttributes.SigningDate] = clockTime + 10.minutes
+        }
+
+        val signedEvents = flowOf(buildMessage { payload = "test payload".encodeToByteArray() })
+            .sign(context)
+            .toList()
+
+        assertEquals(2, signedEvents.size)
+        signedEvents.forEach {
+            assertEquals(clockTime, it.headers.first().value.expectTimestamp())
+        }
+    }
+
+    private fun signingContext(): ExecutionContext = ExecutionContext().apply {
+        this[AwsSigningAttributes.Signer] = signer
+        this[AwsSigningAttributes.RequestSignature] =
+            CompletableDeferred(HashSpecification.EmptyBody.hash.encodeToByteArray())
+        this[AwsSigningAttributes.SigningRegion] = "us-east-2"
+        this[AwsSigningAttributes.SigningService] = "test"
+        this[AwsSigningAttributes.CredentialsProvider] = testCredentialsProvider
     }
 }

@@ -7,7 +7,8 @@ package aws.smithy.kotlin.runtime.awsprotocol
 import aws.smithy.kotlin.runtime.SdkBaseException
 import aws.smithy.kotlin.runtime.ServiceErrorMetadata
 import aws.smithy.kotlin.runtime.awsprotocol.ClockSkewInterceptor.Companion.CLOCK_SKEW_THRESHOLD
-import aws.smithy.kotlin.runtime.awsprotocol.ClockSkewInterceptor.Companion.isSkewed
+import aws.smithy.kotlin.runtime.awsprotocol.ClockSkewInterceptor.Companion.MAXIMUM_TRUSTED_REQUEST_DURATION
+import aws.smithy.kotlin.runtime.awsprotocol.ClockSkewInterceptor.Companion.isRetryableClockSkew
 import aws.smithy.kotlin.runtime.client.ResponseInterceptorContext
 import aws.smithy.kotlin.runtime.http.*
 import aws.smithy.kotlin.runtime.http.interceptors.HttpInterceptor
@@ -23,74 +24,69 @@ import aws.smithy.kotlin.runtime.time.Instant
 import aws.smithy.kotlin.runtime.time.until
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
-import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-private val SKEWED_RESPONSE_CODE_DESCRIPTION = "RequestTimeTooSkewed"
-private val POSSIBLE_SKEWED_RESPONSE_CODE_DESCRIPTION = "InvalidSignatureException"
-private val NOT_SKEWED_RESPONSE_CODE_DESCRIPTION = "RequestThrottled"
+private const val CLOCK_SKEW_ERROR_CODE = "InvalidSignatureException"
 
 class ClockSkewInterceptorTest {
     @Test
-    fun testNotSkewed() {
-        val clientTime = Instant.fromRfc5322("Fri, 6 Oct 2023 16:20:50 -0400")
-        val serverTime = Instant.fromRfc5322("Fri, 6 Oct 2023 16:20:50 -0400")
-        assertEquals(clientTime, serverTime)
-        assertFalse(clientTime.isSkewed(serverTime, NOT_SKEWED_RESPONSE_CODE_DESCRIPTION))
-    }
+    fun testClockSkewErrorCodes() {
+        listOf(
+            "InvalidSignatureException",
+            "SignatureDoesNotMatch",
+            "AuthFailure",
+            "RequestTimeTooSkewed",
+            "RequestExpired",
+            "RequestInTheFuture",
+            "AccessDeniedException",
+        ).forEach {
+            assertTrue(5.minutes.isRetryableClockSkew(it), "$it should be retryable")
+        }
 
-    @Test
-    fun testSkewedByResponseCode() {
-        // clocks are exactly the same, but service returned skew error
-        val clientTime = Instant.fromRfc5322("Fri, 6 Oct 2023 16:20:50 -0400")
-        val serverTime = Instant.fromRfc5322("Fri, 6 Oct 2023 16:20:50 -0400")
-        assertTrue(clientTime.isSkewed(serverTime, SKEWED_RESPONSE_CODE_DESCRIPTION))
-        assertEquals(0.days, clientTime.until(serverTime))
-    }
-
-    @Test
-    fun testSkewedByTime() {
-        val clientTime = Instant.fromRfc5322("Fri, 6 Oct 2023 16:20:50 -0400")
-        val serverTime = Instant.fromRfc5322("Sat, 7 Oct 2023 16:20:50 -0400")
-        assertTrue(clientTime.isSkewed(serverTime, POSSIBLE_SKEWED_RESPONSE_CODE_DESCRIPTION))
-        assertEquals(1.days, clientTime.until(serverTime))
-    }
-
-    @Test
-    fun testNegativeSkewedByTime() {
-        val clientTime = Instant.fromRfc5322("Sat, 7 Oct 2023 16:20:50 -0400")
-        val serverTime = Instant.fromRfc5322("Fri, 6 Oct 2023 16:20:50 -0400")
-        assertTrue(clientTime.isSkewed(serverTime, POSSIBLE_SKEWED_RESPONSE_CODE_DESCRIPTION))
-        assertEquals(-1.days, clientTime.until(serverTime))
+        listOf(
+            "RequestThrottled",
+        ).forEach {
+            assertFalse(5.minutes.isRetryableClockSkew(it), "$it should not be retryable")
+        }
     }
 
     @Test
     fun testSkewThreshold() {
-        val minute = 20
-        var clientTime =
-            Instant.fromRfc5322("Fri, 6 Oct 2023 16:${minute - CLOCK_SKEW_THRESHOLD.inWholeMinutes}:50 -0400")
-        val serverTime = Instant.fromRfc5322("Fri, 6 Oct 2023 16:$minute:50 -0400")
-        assertTrue(clientTime.isSkewed(serverTime, POSSIBLE_SKEWED_RESPONSE_CODE_DESCRIPTION))
-        assertEquals(CLOCK_SKEW_THRESHOLD, clientTime.until(serverTime))
+        assertFalse(CLOCK_SKEW_THRESHOLD.isRetryableClockSkew(CLOCK_SKEW_ERROR_CODE))
+        assertFalse((-CLOCK_SKEW_THRESHOLD).isRetryableClockSkew(CLOCK_SKEW_ERROR_CODE))
+        assertFalse((CLOCK_SKEW_THRESHOLD - 1.seconds).isRetryableClockSkew(CLOCK_SKEW_ERROR_CODE))
+        assertTrue((CLOCK_SKEW_THRESHOLD + 1.seconds).isRetryableClockSkew(CLOCK_SKEW_ERROR_CODE))
+        assertTrue((-(CLOCK_SKEW_THRESHOLD + 1.seconds)).isRetryableClockSkew(CLOCK_SKEW_ERROR_CODE))
 
-        // shrink the skew by one second, crossing the threshold
-        clientTime += 1.seconds
-        assertFalse(clientTime.isSkewed(serverTime, POSSIBLE_SKEWED_RESPONSE_CODE_DESCRIPTION))
+        listOf("RequestExpired", "RequestInTheFuture").forEach {
+            assertFalse(CLOCK_SKEW_THRESHOLD.isRetryableClockSkew(it), "$it should require more than four minutes")
+            assertTrue((CLOCK_SKEW_THRESHOLD + 1.seconds).isRetryableClockSkew(it), "$it should retry above four minutes")
+        }
     }
 
     private suspend fun testRoundTrip(
-        serverTimeString: String,
+        serverTimeString: String?,
         clientTimeString: String,
         httpStatusCode: HttpStatusCode,
         expectException: Boolean,
+        errorCode: String = CLOCK_SKEW_ERROR_CODE,
+        responseDelay: Duration = Duration.ZERO,
+        age: String? = null,
     ) {
-        val serverTime = runCatching { Instant.fromRfc5322(serverTimeString) }.getOrNull()
+        val serverTime = serverTimeString?.let { runCatching { Instant.fromRfc5322(it) }.getOrNull() }
         val clientTime = Instant.fromIso8601(clientTimeString)
 
         val client = getMockClient(
             "bla".encodeToByteArray(),
-            Headers { append("Date", serverTimeString) },
+            Headers {
+                serverTimeString?.let { append("Date", it) }
+                age?.let { append("Age", it) }
+            },
             httpStatusCode,
+            clientTime,
+            clientTime + responseDelay,
         )
 
         val req = HttpRequestBuilder().apply {
@@ -102,7 +98,7 @@ class ClockSkewInterceptorTest {
 
         val clockSkewException = SdkBaseException()
         clockSkewException.sdkErrorMetadata.attributes[ServiceErrorMetadata.ErrorCode] =
-            POSSIBLE_SKEWED_RESPONSE_CODE_DESCRIPTION
+            errorCode
         op.interceptors.add(FailedResultInterceptor(clockSkewException))
 
         op.interceptors.add(ClockSkewInterceptor())
@@ -111,18 +107,15 @@ class ClockSkewInterceptorTest {
             assertFailsWith<SdkBaseException> {
                 op.roundTrip(client, Unit)
             }
-
-            // Validate no skew was detected
-            assertNull(op.context.getOrNull(HttpOperationContext.ClockSkew))
         } else {
             op.roundTrip(client, Unit)
-
-            serverTime?.let {
-                // Validate the skew got stored in execution context
-                val expectedSkew = clientTime.until(it)
-                assertEquals(expectedSkew, op.context.getOrNull(HttpOperationContext.ClockSkew))
-            }
         }
+
+        val expectedSkew = when {
+            serverTime == null || age != null || responseDelay > MAXIMUM_TRUSTED_REQUEST_DURATION -> Duration.ZERO
+            else -> (clientTime + responseDelay).until(serverTime)
+        }
+        assertEquals(expectedSkew, op.context.getOrNull(HttpOperationContext.ClockSkew))
     }
 
     @Test
@@ -140,7 +133,7 @@ class ClockSkewInterceptorTest {
         testRoundTrip(
             serverTimeString = "Wed, 06 Oct 2023 13:16:04 -0000", // No skew
             clientTimeString = "20231006T131604Z",
-            httpStatusCode = HttpStatusCode(403, POSSIBLE_SKEWED_RESPONSE_CODE_DESCRIPTION),
+            httpStatusCode = HttpStatusCode(403, CLOCK_SKEW_ERROR_CODE),
             expectException = true,
         )
     }
@@ -150,8 +143,110 @@ class ClockSkewInterceptorTest {
         testRoundTrip(
             serverTimeString = "Wed, 06 Oct 23 13:16:04 -0000", // Two digit year == ☠️
             clientTimeString = "20231006T131604Z",
-            httpStatusCode = HttpStatusCode(403, POSSIBLE_SKEWED_RESPONSE_CODE_DESCRIPTION),
+            httpStatusCode = HttpStatusCode(403, CLOCK_SKEW_ERROR_CODE),
             expectException = true,
+        )
+    }
+
+    @Test
+    fun testClockSkewUsesResponseReceiptTime() = runTest {
+        testRoundTrip(
+            serverTimeString = "Thu, 01 Jan 2026 00:05:01 GMT",
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = false,
+            responseDelay = 2.seconds,
+        )
+    }
+
+    @Test
+    fun testLongRunningRequestDoesNotAttributeServerProcessingTimeToSkew() = runTest {
+        testRoundTrip(
+            serverTimeString = "Thu, 01 Jan 2026 00:10:20 GMT",
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = true,
+            responseDelay = 10.minutes + 20.seconds,
+        )
+    }
+
+    @Test
+    fun testResponseLatencyIsAttributedToClockSkew() = runTest {
+        testRoundTrip(
+            serverTimeString = "Thu, 01 Jan 2026 00:00:01 GMT",
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = true,
+            responseDelay = 2.seconds,
+        )
+    }
+
+    @Test
+    fun testSlowResponseSkewIsNotTrusted() = runTest {
+        testRoundTrip(
+            serverTimeString = "Thu, 01 Jan 2026 00:20:00 GMT",
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = true,
+            errorCode = "RequestTimeTooSkewed",
+            responseDelay = MAXIMUM_TRUSTED_REQUEST_DURATION + 1.seconds,
+        )
+    }
+
+    @Test
+    fun testExactMaximumRequestDurationIsTrusted() = runTest {
+        testRoundTrip(
+            serverTimeString = "Thu, 01 Jan 2026 00:20:00 GMT",
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = false,
+            responseDelay = MAXIMUM_TRUSTED_REQUEST_DURATION,
+        )
+    }
+
+    @Test
+    fun testNegativeElapsedTimeIsTrusted() = runTest {
+        testRoundTrip(
+            serverTimeString = "Thu, 01 Jan 2026 00:04:59 GMT",
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = false,
+            responseDelay = -1.seconds,
+        )
+    }
+
+    @Test
+    fun testCachedResponseSkewIsNotTrusted() = runTest {
+        testRoundTrip(
+            serverTimeString = "Thu, 01 Jan 2026 00:05:00 GMT",
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = true,
+            errorCode = "RequestTimeTooSkewed",
+            age = "1",
+        )
+    }
+
+    @Test
+    fun testAgeZeroResponseSkewIsNotTrusted() = runTest {
+        testRoundTrip(
+            serverTimeString = "Thu, 01 Jan 2026 00:05:00 GMT",
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = true,
+            errorCode = "RequestTimeTooSkewed",
+            age = "0",
+        )
+    }
+
+    @Test
+    fun testClockSkewErrorWithoutDateIsNotRetried() = runTest {
+        testRoundTrip(
+            serverTimeString = null,
+            clientTimeString = "20260101T000000Z",
+            httpStatusCode = HttpStatusCode.Forbidden,
+            expectException = true,
+            errorCode = "RequestTimeTooSkewed",
         )
     }
 
@@ -171,7 +266,13 @@ class ClockSkewInterceptorTest {
         }
     }
 
-    private fun getMockClient(response: ByteArray, responseHeaders: Headers = Headers.Empty, httpStatusCode: HttpStatusCode = HttpStatusCode.OK): SdkHttpClient {
+    private fun getMockClient(
+        response: ByteArray,
+        responseHeaders: Headers = Headers.Empty,
+        httpStatusCode: HttpStatusCode = HttpStatusCode.OK,
+        requestTime: Instant = Instant.now(),
+        responseTime: Instant = Instant.now(),
+    ): SdkHttpClient {
         val mockEngine = TestEngine { _, request ->
             val body = object : HttpBody.SourceContent() {
                 override val contentLength: Long = response.size.toLong()
@@ -179,7 +280,7 @@ class ClockSkewInterceptorTest {
                 override val isOneShot: Boolean get() = false
             }
             val resp = HttpResponse(httpStatusCode, responseHeaders, body)
-            HttpCall(request, resp, Instant.now(), Instant.now())
+            HttpCall(request, resp, requestTime, responseTime)
         }
         return SdkHttpClient(mockEngine)
     }
