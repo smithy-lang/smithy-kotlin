@@ -13,6 +13,7 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
+                implementation(project(":runtime:auth:aws-signing-common"))
                 api(project(":runtime:protocol:http"))
                 api(project(":runtime:runtime-core"))
                 api(project(":runtime:protocol:http-client"))
