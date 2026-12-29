@@ -1728,7 +1728,7 @@ public final class aws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Se
 	public final fun getRenderingContext ()Laws/smithy/kotlin/codegen/integration/SectionKey;
 }
 
-public final class aws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Sections$WithConfig : aws/smithy/kotlin/codegen/integration/SectionId {
+public final class aws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Sections$WithConfig {
 	public static final field INSTANCE Laws/smithy/kotlin/codegen/rendering/ServiceClientGenerator$Sections$WithConfig;
 }
 

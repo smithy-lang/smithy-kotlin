@@ -74,7 +74,7 @@ class ServiceClientGenerator(private val ctx: RenderingContext<ServiceShape>) {
         }
 
         /** Sections rendered while creating a derived client with `withConfig`. */
-        object WithConfig : SectionId {
+        object WithConfig {
             /** Code emitted after applying builder overrides and before building the derived configuration. */
             object BeforeBuild : SectionId
         }

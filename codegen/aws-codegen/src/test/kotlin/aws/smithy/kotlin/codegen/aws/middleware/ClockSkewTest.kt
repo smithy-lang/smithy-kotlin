@@ -46,6 +46,12 @@ class ClockSkewTest {
         contents.shouldContainOnlyOnceWithDiff(
             "public var disableClockSkewCorrection: Boolean? = null",
         )
+        contents.shouldContainOnlyOnceWithDiff(
+            "internal val sdkManagedClockSkewInterceptor: ClockSkewInterceptor? = builder.sdkManagedClockSkewInterceptor",
+        )
+        contents.shouldContainOnlyOnceWithDiff(
+            "internal var sdkManagedClockSkewInterceptor: ClockSkewInterceptor? = null",
+        )
     }
 
     @Test
@@ -60,7 +66,9 @@ class ClockSkewTest {
         writer.toString().shouldContainOnlyOnceWithDiff(
             """
                 if (builder.config.disableClockSkewCorrection != true) {
-                    builder.config.interceptors.add(0, ClockSkewInterceptor())
+                    val interceptor = ClockSkewInterceptor()
+                    builder.config.sdkManagedClockSkewInterceptor = interceptor
+                    builder.config.interceptors.add(0, interceptor)
                 }
             """.trimIndent(),
         )
@@ -77,11 +85,14 @@ class ClockSkewTest {
 
         writer.toString().shouldContainOnlyOnceWithDiff(
             """
-                if (!config.disableClockSkewCorrection) {
-                    configBuilder.interceptors.remove(config.interceptors.first())
+                config.sdkManagedClockSkewInterceptor?.let { interceptor ->
+                    configBuilder.interceptors.removeAll { it === interceptor }
                 }
+                configBuilder.sdkManagedClockSkewInterceptor = null
                 if (configBuilder.disableClockSkewCorrection != true) {
-                    configBuilder.interceptors.add(0, ClockSkewInterceptor())
+                    val interceptor = ClockSkewInterceptor()
+                    configBuilder.sdkManagedClockSkewInterceptor = interceptor
+                    configBuilder.interceptors.add(0, interceptor)
                 }
             """.trimIndent(),
         )
