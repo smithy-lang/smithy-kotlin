@@ -112,6 +112,10 @@ class ServiceClientGeneratorTest {
                 .closeBlock("}")
         }
 
+        writer.registerSectionWriter(ServiceClientGenerator.Sections.WithConfig.BeforeBuild) { codeWriter, _ ->
+            codeWriter.write("configBuilder.bar = 3")
+        }
+
         val settings = KotlinSettings(service.id, KotlinSettings.PackageSettings("test", "0.0"), sdkId = service.id.name)
 
         // Without a protocol generator the companion object won't be generated so use a fake protocol here.
@@ -135,6 +139,16 @@ class ServiceClientGeneratorTest {
             }
         """.formatForTest()
         contents.shouldContainOnlyOnce(expectedConfigOverride)
+
+        val expectedWithConfig = """
+            public fun TestClient.withConfig(block: TestClient.Config.Builder.() -> Unit): TestClient {
+                val configBuilder = config.toBuilder().apply(block)
+                configBuilder.bar = 3
+                val newConfig = configBuilder.build()
+                return DefaultTestClient(newConfig)
+            }
+        """.trimIndent()
+        contents.shouldContainOnlyOnceWithDiff(expectedWithConfig)
     }
 
     @Test
@@ -188,10 +202,12 @@ class ServiceClientGeneratorTest {
         testContents.shouldContainOnlyOnceWithDiff(expected)
     }
 
+    @Test
     fun `it renders withConfig extension`() {
         val expected = """
             public fun TestClient.withConfig(block: TestClient.Config.Builder.() -> Unit): TestClient {
-                val newConfig = config.toBuilder().apply(block).build()
+                val configBuilder = config.toBuilder().apply(block)
+                val newConfig = configBuilder.build()
                 return DefaultTestClient(newConfig)
             }
         """.trimIndent()
@@ -202,7 +218,8 @@ class ServiceClientGeneratorTest {
     fun `it skips withConfig extension if no protocolGenerator`() {
         val expected = """
             public fun TestClient.withConfig(block: TestClient.Config.Builder.() -> Unit): TestClient {
-                val newConfig = config.toBuilder().apply(block).build()
+                val configBuilder = config.toBuilder().apply(block)
+                val newConfig = configBuilder.build()
                 return DefaultTestClient(newConfig)
             }
         """.trimIndent()
